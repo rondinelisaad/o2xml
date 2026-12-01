@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Smoke-test a frozen Packtools sidecar without importing Packtools locally."""
+"""Smoke-test the Packtools protocol with the Python source or frozen sidecar."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,10 +33,13 @@ SOURCE = """<?xml version="1.0" encoding="utf-8"?>
 
 def main() -> int:
     if len(sys.argv) != 2:
-        raise SystemExit("usage: smoke_test.py PATH_TO_SIDECAR")
-    executable = Path(sys.argv[1]).resolve()
-    if not executable.is_file():
-        raise SystemExit(f"sidecar does not exist: {executable}")
+        raise SystemExit("usage: smoke_test.py PATH_TO_SIDECAR_OR_PYTHON_SOURCE")
+    entrypoint = Path(sys.argv[1]).resolve()
+    if not entrypoint.is_file():
+        raise SystemExit(f"sidecar entrypoint does not exist: {entrypoint}")
+    command = [str(entrypoint)]
+    if entrypoint.suffix == ".py":
+        command.insert(0, sys.executable)
     request = {
         "protocol": 1,
         "sps_version": "1.10",
@@ -43,27 +47,32 @@ def main() -> int:
         "source": SOURCE,
     }
     completed = subprocess.run(
-        [str(executable)],
-        input=json.dumps(request),
+        command,
+        input=json.dumps(request).encode("utf-8"),
         capture_output=True,
-        text=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
         timeout=60,
         check=False,
     )
     if completed.returncode != 0:
-        raise SystemExit(
-            f"sidecar exited with {completed.returncode}: {completed.stderr[:500]}"
-        )
-    response = json.loads(completed.stdout)
+        detail = completed.stderr[:500].decode("utf-8", errors="replace")
+        raise SystemExit(f"sidecar exited with {completed.returncode}: {detail}")
+    response = json.loads(completed.stdout.decode("utf-8"))
     if response.get("protocol") != 1:
         raise SystemExit("unexpected sidecar protocol")
     if response.get("packtools_version") != "4.18.3":
         raise SystemExit("sidecar did not report Packtools 4.18.3")
     if response.get("engine_errors"):
         raise SystemExit(f"Packtools rule groups failed: {response['engine_errors'][:3]}")
-    messages = "\n".join(
-        diagnostic.get("message", "") for diagnostic in response.get("diagnostics", [])
-    )
+    diagnostics = response.get("diagnostics", [])
+    if not any(
+        diagnostic.get("level") == "WARNING"
+        and diagnostic.get("severity") == "warning"
+        and not diagnostic.get("message", "").isascii()
+        for diagnostic in diagnostics
+    ):
+        raise SystemExit("expected a Portuguese SPS warning in the UTF-8 response")
+    messages = "\n".join(diagnostic.get("message", "") for diagnostic in diagnostics)
     forbidden = (
         "Invalid value 'coi-statement'",
         "Invalid value 'data-availability'",
@@ -73,7 +82,7 @@ def main() -> int:
         raise SystemExit("Packtools 4.18.3 accepted-value smoke test failed")
     print(
         f"Packtools {response['packtools_version']} sidecar OK "
-        f"({len(response.get('diagnostics', []))} diagnostics)"
+        f"({len(diagnostics)} diagnostics)"
     )
     return 0
 

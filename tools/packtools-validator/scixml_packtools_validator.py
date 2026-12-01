@@ -251,38 +251,35 @@ def _validate(request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _write_response(response: dict[str, Any]) -> None:
+    # The Rust client decodes UTF-8 regardless of the process's locale.
+    payload = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+    sys.stdout.buffer.write((payload + "\n").encode("utf-8"))
+
+
 def main() -> int:
     _disable_network()
     try:
         response = _validate(_read_request())
-        json.dump(response, sys.stdout, ensure_ascii=False, separators=(",", ":"))
-        sys.stdout.write("\n")
+        _write_response(response)
         return 0
     except ProtocolError as error:
-        json.dump(
+        _write_response(
             {
                 "protocol": PROTOCOL_VERSION,
                 "packtools_version": PACKTOOLS_VERSION,
                 "error": str(error)[:1_000],
             },
-            sys.stdout,
-            ensure_ascii=False,
-            separators=(",", ":"),
         )
-        sys.stdout.write("\n")
         return 2
     except Exception as error:  # defensive process boundary
-        json.dump(
+        _write_response(
             {
                 "protocol": PROTOCOL_VERSION,
                 "packtools_version": PACKTOOLS_VERSION,
                 "error": f"unexpected Packtools failure: {type(error).__name__}: {error}"[:1_000],
             },
-            sys.stdout,
-            ensure_ascii=False,
-            separators=(",", ":"),
         )
-        sys.stdout.write("\n")
         return 3
 
 
