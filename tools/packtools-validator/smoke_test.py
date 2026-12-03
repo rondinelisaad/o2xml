@@ -10,13 +10,17 @@ import sys
 from pathlib import Path
 
 
-SOURCE = """<?xml version="1.0" encoding="utf-8"?>
+DOI = "10.1590/scixml-smoke-test"
+
+
+SOURCE = f"""<?xml version="1.0" encoding="utf-8"?>
 <article xmlns:xlink="http://www.w3.org/1999/xlink"
          dtd-version="1.3" specific-use="sps-1.10"
          article-type="research-article" xml:lang="en">
   <front>
     <journal-meta><journal-title-group><journal-title>Test</journal-title></journal-title-group></journal-meta>
     <article-meta>
+      <article-id pub-id-type="doi">{DOI}</article-id>
       <title-group><article-title>Packtools test</article-title></title-group>
       <author-notes><fn fn-type="coi-statement"><p>No conflicts.</p></fn></author-notes>
     </article-meta>
@@ -65,6 +69,13 @@ def main() -> int:
     if response.get("engine_errors"):
         raise SystemExit(f"Packtools rule groups failed: {response['engine_errors'][:3]}")
     diagnostics = response.get("diagnostics", [])
+    if not any(
+        diagnostic.get("level") == "WARNING"
+        and diagnostic.get("rule", "").startswith("packtools:article-id:")
+        and DOI in diagnostic.get("message", "")
+        for diagnostic in diagnostics
+    ):
+        raise SystemExit("expected a warning for the DOI registry check in offline mode")
     if not any(
         diagnostic.get("level") == "WARNING"
         and diagnostic.get("severity") == "warning"

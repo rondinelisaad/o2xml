@@ -11,7 +11,7 @@ export interface SourceSpan {
 }
 
 export interface Diagnostic {
-  severity: "error" | "warning" | "information" | "hint";
+  severity: "critical" | "error" | "warning" | "information" | "hint";
   message: string;
   source: string;
   rule: string | null;

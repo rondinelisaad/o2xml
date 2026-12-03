@@ -279,6 +279,7 @@ struct HelperResponse {
 #[derive(Deserialize)]
 struct HelperDiagnostic {
     severity: String,
+    level: Option<String>,
     message: String,
     rule: Option<String>,
     line: usize,
@@ -304,7 +305,15 @@ fn normalize_diagnostic(
     let mut span = index.span(source, byte, byte);
     span.approximate = diagnostic.approximate;
     Diagnostic {
-        severity: if diagnostic.severity.eq_ignore_ascii_case("error") {
+        // Packtools helpers also emit the original level. This keeps critical
+        // findings distinct even with helpers that encode both as "error".
+        severity: if diagnostic
+            .level
+            .as_deref()
+            .is_some_and(|level| level.eq_ignore_ascii_case("critical"))
+        {
+            Severity::Critical
+        } else if diagnostic.severity.eq_ignore_ascii_case("error") {
             Severity::Error
         } else {
             Severity::Warning
@@ -411,6 +420,7 @@ mod tests {
         let diagnostic = normalize_diagnostic(
             HelperDiagnostic {
                 severity: "error".to_owned(),
+                level: None,
                 message: "invalid front".to_owned(),
                 rule: Some("packtools:front:test".to_owned()),
                 line: 2,
@@ -425,6 +435,31 @@ mod tests {
         assert_eq!(diagnostic.span.start.column, 3);
         assert_eq!(diagnostic.revision, Revision(7));
         assert_eq!(diagnostic.source, "SPS 1.10");
+        assert_eq!(diagnostic.severity, Severity::Error);
+    }
+
+    #[test]
+    fn preserves_packtools_critical_level_in_diagnostics() -> Result<(), serde_json::Error> {
+        for (level, wire_severity, expected) in [
+            ("CRITICAL", "error", Severity::Critical),
+            ("ERROR", "error", Severity::Error),
+            ("WARNING", "warning", Severity::Warning),
+        ] {
+            let helper = serde_json::from_value(serde_json::json!({
+                "level": level,
+                "severity": wire_severity,
+                "message": "Packtools diagnostic",
+                "line": 1,
+                "column": 1,
+            }))?;
+            let diagnostic = normalize_diagnostic(helper, "<article/>", Revision(1), None);
+            assert_eq!(diagnostic.severity, expected);
+            assert_eq!(
+                serde_json::to_value(diagnostic)?["severity"],
+                level.to_lowercase()
+            );
+        }
+        Ok(())
     }
 
     #[test]

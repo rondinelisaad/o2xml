@@ -29,6 +29,7 @@ pub struct SourceSpan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
+    Critical,
     Error,
     Warning,
     Information,

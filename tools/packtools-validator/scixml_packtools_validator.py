@@ -18,9 +18,11 @@ from typing import Any, Iterable
 
 from lxml import etree
 from packtools.sps import i18n
+from packtools.sps.libs.requester import fetch_data
 from packtools.sps.pid_provider.xml_sps_lib import XMLWithPre
 from packtools.sps.validation.xml_validator import get_validation_results
 from packtools.version import __version__ as PACKTOOLS_VERSION
+from tenacity import stop_after_attempt
 
 
 PROTOCOL_VERSION = 1
@@ -48,6 +50,9 @@ def _disable_network() -> None:
     os.environ["no_proxy"] = "*"
     os.environ["HTTP_PROXY"] = "http://127.0.0.1:9"
     os.environ["HTTPS_PROXY"] = "http://127.0.0.1:9"
+    # A network denial is permanent in this process. Keep Packtools' failure
+    # handling so registry checks still produce their usual offline warnings.
+    fetch_data.retry.stop = stop_after_attempt(1)
 
 
 def _read_request() -> dict[str, Any]:

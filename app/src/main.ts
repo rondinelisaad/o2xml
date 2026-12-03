@@ -54,6 +54,7 @@ import {
   otherAttributeNames,
 } from "./editor-completion";
 import { detachedDocumentRequest, isOutsideWindowDrop } from "./windowing";
+import { groupDiagnostics } from "./problem-groups";
 
 import type {
   AnalysisPayload,
@@ -1068,18 +1069,28 @@ function renderProblems(
     problemsHost.replaceChildren(empty);
     return;
   }
-  const rows = diagnostics.map((diagnostic) => {
-    const row = window.document.createElement("button");
-    row.className = `problem ${diagnostic.severity}`;
-    row.textContent = `${translatedSeverity(diagnostic.severity)}  [${translatedDiagnosticSource(diagnostic.source)}] ${diagnostic.message}  (${diagnostic.span.start.line}:${diagnostic.span.start.column})`;
-    row.title = t("validation.goToDiagnostic", {
-      line: diagnostic.span.start.line,
-      column: diagnostic.span.start.column,
+  const groups = groupDiagnostics(diagnostics).map((group) => {
+    const section = window.document.createElement("section");
+    const heading = window.document.createElement("h3");
+    heading.id = `problem-group-${group.severity}`;
+    heading.className = "problem-group-heading";
+    heading.textContent = t(`validation.group.${group.severity}`, { count: group.diagnostics.length });
+    section.setAttribute("aria-labelledby", heading.id);
+    const rows = group.diagnostics.map((diagnostic) => {
+      const row = window.document.createElement("button");
+      row.className = `problem ${diagnostic.severity}`;
+      row.textContent = `${translatedSeverity(diagnostic.severity)}  [${translatedDiagnosticSource(diagnostic.source)}] ${diagnostic.message}  (${diagnostic.span.start.line}:${diagnostic.span.start.column})`;
+      row.title = t("validation.goToDiagnostic", {
+        line: diagnostic.span.start.line,
+        column: diagnostic.span.start.column,
+      });
+      row.addEventListener("click", () => goToDiagnostic(diagnostic));
+      return row;
     });
-    row.addEventListener("click", () => goToDiagnostic(diagnostic));
-    return row;
+    section.append(heading, ...rows);
+    return section;
   });
-  problemsHost.replaceChildren(...rows);
+  problemsHost.replaceChildren(...groups);
 }
 
 function renderOutline(entries: OutlineEntry[]): void {
@@ -1133,6 +1144,7 @@ function renderFrameworkStages(stages: FrameworkStage[]): void {
 }
 
 function translatedSeverity(severity: Diagnostic["severity"]): string {
+  if (severity === "critical") return t("severity.critical");
   if (severity === "error") return t("severity.error");
   if (severity === "warning") return t("severity.warning");
   return t("severity.info");

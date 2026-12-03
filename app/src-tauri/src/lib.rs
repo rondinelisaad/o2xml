@@ -841,11 +841,9 @@ async fn validate_packtools_sps_1_10(
     .await;
     match result {
         Ok(report) => {
-            let status = if report
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.severity == Severity::Error)
-            {
+            let status = if report.diagnostics.iter().any(|diagnostic| {
+                matches!(diagnostic.severity, Severity::Critical | Severity::Error)
+            }) {
                 FrameworkStageStatus::Failed
             } else {
                 FrameworkStageStatus::Passed

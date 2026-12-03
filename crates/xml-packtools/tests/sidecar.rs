@@ -1,6 +1,6 @@
 use std::{error::Error, path::PathBuf};
 
-use xml_domain::Revision;
+use xml_domain::{Revision, Severity};
 use xml_packtools::PacktoolsProcessEngine;
 
 const SPS_1_10: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -46,6 +46,12 @@ fn runs_packtools_4_18_3_and_accepts_current_sps_values() -> Result<(), Box<dyn 
 
     assert_eq!(report.version, "4.18.3");
     assert_eq!(report.engine, "packtools-4.18.3");
+    for severity in [Severity::Critical, Severity::Error, Severity::Warning] {
+        assert!(report
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == severity));
+    }
     assert!(report.diagnostics.iter().all(|diagnostic| {
         !diagnostic.message.contains("Invalid value 'coi-statement'")
             && !diagnostic
