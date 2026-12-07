@@ -156,6 +156,7 @@ h2 { margin: 0; padding: 10px 12px 7px; color: var(--muted); font-size: 11px; le
 .tree { display: flex; flex-direction: column; }
 .tree-row { width: 100%; min-height: 27px; border: 0; background: transparent; text-align: left; cursor: pointer; font-size: 13px; }
 .tree-row.static { display: flex; align-items: center; padding: 4px 12px; cursor: default; }
+.framework-stage { padding: 4px 12px; }
 
 .editor-column { display: grid; grid-column: 3; grid-template-rows: 37px minmax(0, 1fr); min-width: 0; min-height: 0; }
 .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--panel-2); }

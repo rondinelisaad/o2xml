@@ -664,16 +664,30 @@ async fn validate_builtin_jats(
         return Ok(Vec::new());
     };
     let catalog_path = bundled_resource(app, bundled.catalog_resource)?;
+    let mut stages =
+        vec![validate_bundled_jats_grammar(bundled, &catalog_path, source, revision, file).await?];
+    if let Some(sps_version) = detected_sps_version(source)? {
+        stages.push(validate_builtin_sps(app, source, revision, file, sps_version).await?);
+    }
+    Ok(stages)
+}
+
+async fn validate_bundled_jats_grammar(
+    bundled: BundledJatsDtd,
+    catalog_path: &Path,
+    source: &str,
+    revision: Revision,
+    file: Option<&str>,
+) -> Result<FrameworkStagePayload, String> {
     let root = catalog_path
         .parent()
         .ok_or_else(|| "built-in JATS catalog has no parent directory".to_owned())?;
     let policy =
         ResourcePolicy::offline([root.to_path_buf()]).map_err(|error| error.to_string())?;
-    let catalog =
-        CatalogResolver::load(&catalog_path, policy).map_err(|error| error.to_string())?;
+    let catalog = CatalogResolver::load(catalog_path, policy).map_err(|error| error.to_string())?;
     let engine =
         Libxml2ProcessEngine::new(libxml2_helper_path()?).map_err(|error| error.to_string())?;
-    let report = engine
+    let mut report = engine
         .validate(ValidationRequest {
             source,
             revision,
@@ -691,17 +705,16 @@ async fn validate_builtin_jats(
     } else {
         FrameworkStageStatus::Failed
     };
-    let mut stages = vec![FrameworkStagePayload {
+    for diagnostic in &mut report.diagnostics {
+        diagnostic.source = bundled.label.to_owned();
+    }
+    Ok(FrameworkStagePayload {
         id: "jats-grammar".to_owned(),
         label: bundled.label.to_owned(),
         engine: "libxml2",
         status,
         diagnostics: report.diagnostics,
-    }];
-    if let Some(sps_version) = detected_sps_version(source)? {
-        stages.push(validate_builtin_sps(app, source, revision, file, sps_version).await?);
-    }
-    Ok(stages)
+    })
 }
 
 fn detected_sps_version(source: &str) -> Result<Option<&'static str>, String> {
@@ -2998,6 +3011,48 @@ mod tests {
         assert_eq!(jats_11.map(|jats| jats.label), Some("JATS 1.1"));
         assert_eq!(jats_13.map(|jats| jats.label), Some("JATS 1.3"));
         assert!(bundled_jats_dtd(None, Some("https://example.org/article.dtd")).is_none());
+    }
+
+    #[test]
+    fn bundled_jats_errors_show_the_grammar_version_and_location() -> Result<(), String> {
+        for bundled in BUNDLED_JATS_DTDS {
+            let catalog_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(bundled.catalog_resource);
+            let source = format!(
+                "<!DOCTYPE article PUBLIC \"{}\" \"{}\">\n\
+                 <article>\n\
+                 <front><journal-meta><journal-id>test</journal-id></journal-meta>\
+                 <article-meta><title-group><article-title>Test</article-title></title-group></article-meta></front>\n\
+                 <back><fn-group>\n\
+                 <fn fn-type=\"invalid-test-value\"><p>Test</p></fn>\n\
+                 </fn-group></back>\n\
+                 </article>",
+                bundled.public_id, bundled.canonical_system_id,
+            );
+            let stage = tauri::async_runtime::block_on(validate_bundled_jats_grammar(
+                bundled,
+                &catalog_path,
+                &source,
+                Revision(1),
+                Some("invalid-jats.xml"),
+            ))?;
+
+            assert!(matches!(stage.status, FrameworkStageStatus::Failed));
+            assert!(stage
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.source == bundled.label));
+            assert!(
+                stage.diagnostics.iter().any(|diagnostic| {
+                    diagnostic.message.contains("invalid-test-value")
+                        && diagnostic.message.contains("fn-type")
+                        && diagnostic.span.start.line == 5
+                }),
+                "expected a navigable {} diagnostic: {:?}",
+                bundled.label,
+                stage.diagnostics
+            );
+        }
+        Ok(())
     }
 
     #[test]

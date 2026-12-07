@@ -1029,10 +1029,14 @@ async function analyze(document: OpenDocument): Promise<void> {
   try {
     const result = await invoke<AnalysisPayload>("analyze_document", { id: document.id });
     if (document.id !== activeId || result.revision !== document.revision) return;
-    renderProblems(result.diagnostics, Boolean(result.jatsInspection), result.frameworkStages.length > 0);
+    const firstProblemBySource = renderProblems(
+      result.diagnostics,
+      Boolean(result.jatsInspection),
+      result.frameworkStages.length > 0,
+    );
     renderOutline(result.outline);
     renderJatsInspection(result.jatsInspection);
-    renderFrameworkStages(result.frameworkStages);
+    renderFrameworkStages(result.frameworkStages, firstProblemBySource, document);
     setStatus(
       result.diagnostics.length === 0
         ? validationSuccessMessage(result)
@@ -1056,7 +1060,8 @@ function renderProblems(
   diagnostics: Diagnostic[],
   isJats = false,
   frameworkValidated = false,
-): void {
+): Map<string, HTMLButtonElement> {
+  const firstProblemBySource = new Map<string, HTMLButtonElement>();
   problemCount.textContent = String(diagnostics.length);
   if (diagnostics.length === 0) {
     const empty = window.document.createElement("div");
@@ -1067,7 +1072,7 @@ function renderProblems(
         : t("validation.noJatsValidation")
       : t("validation.noProblems");
     problemsHost.replaceChildren(empty);
-    return;
+    return firstProblemBySource;
   }
   const groups = groupDiagnostics(diagnostics).map((group) => {
     const section = window.document.createElement("section");
@@ -1085,12 +1090,16 @@ function renderProblems(
         column: diagnostic.span.start.column,
       });
       row.addEventListener("click", () => goToDiagnostic(diagnostic));
+      if (!firstProblemBySource.has(diagnostic.source)) {
+        firstProblemBySource.set(diagnostic.source, row);
+      }
       return row;
     });
     section.append(heading, ...rows);
     return section;
   });
   problemsHost.replaceChildren(...groups);
+  return firstProblemBySource;
 }
 
 function renderOutline(entries: OutlineEntry[]): void {
@@ -1125,7 +1134,11 @@ function renderJatsInspection(inspection: JatsInspection | null): void {
   jatsInspectorHost.replaceChildren(...rows);
 }
 
-function renderFrameworkStages(stages: FrameworkStage[]): void {
+function renderFrameworkStages(
+  stages: FrameworkStage[],
+  firstProblemBySource: Map<string, HTMLButtonElement>,
+  document: OpenDocument,
+): void {
   if (stages.length === 0) {
     const empty = window.document.createElement("div");
     empty.className = "empty";
@@ -1133,11 +1146,24 @@ function renderFrameworkStages(stages: FrameworkStage[]): void {
     frameworkStagesHost.replaceChildren(empty);
     return;
   }
+  const analyzedText = editor.state.doc;
   const rows = stages.map((stage) => {
-    const row = window.document.createElement("div");
-    row.className = `tree-row static ${stage.status}`;
-    row.textContent = `${stage.label}: ${translatedFrameworkStatus(stage.status)}`;
-    row.title = `${stage.engine} · ${t("framework.diagnostics", { count: stage.diagnostics.length })}`;
+    const problem = firstProblemBySource.get(stage.label);
+    const row = window.document.createElement(problem ? "button" : "div");
+    row.className = `tree-row framework-stage ${stage.status}${problem ? "" : " static"}`;
+    const count = stage.diagnostics.length;
+    row.textContent = `${stage.label}: ${translatedFrameworkStatus(stage.status)}${count ? ` (${count})` : ""}`;
+    const diagnosticCount = t("framework.diagnostics", { count });
+    row.title = `${stage.engine} · ${diagnosticCount}`;
+    if (problem) {
+      row.title += ` · ${t("framework.goToDiagnostic")}`;
+      row.addEventListener("click", () => {
+        if (activeId !== document.id || editor.state.doc !== analyzedText) return;
+        selectBottomPanel("problems");
+        problem.scrollIntoView({ block: "start" });
+        problem.click();
+      });
+    }
     return row;
   });
   frameworkStagesHost.replaceChildren(...rows);
