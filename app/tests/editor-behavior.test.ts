@@ -12,7 +12,7 @@ import {
   isAttributeCompletionPosition,
   otherAttributeNames,
 } from "../src/editor-completion.ts";
-import { detachedDocumentRequest, isOutsideWindowDrop } from "../src/windowing.ts";
+import { detachedDocumentRequest, returnDocumentRequest, tabDropDestination } from "../src/windowing.ts";
 
 function rename(source: string, from: number, to: number, insert: string): string {
   const start = EditorState.create({ doc: source, extensions: [xml()] });
@@ -92,11 +92,28 @@ test("accepts only bounded identifiers for a detached document window", () => {
   assert.equal(detachedDocumentRequest("?detachedDocument=../../etc&sourceWindow=main&readyEvent=bad"), null);
 });
 
-test("detaches a tab only when the drag finishes outside the source window", () => {
-  const bounds = { screenX: 100, screenY: 100, outerWidth: 1000, outerHeight: 700 };
-  assert.equal(isOutsideWindowDrop({ screenX: 500, screenY: 400 }, bounds), false);
-  assert.equal(isOutsideWindowDrop({ screenX: 1200, screenY: 400 }, bounds), true);
-  assert.equal(isOutsideWindowDrop({ screenX: 0, screenY: 0 }, bounds), false);
+test("distinguishes a return drop from the source and the desktop", () => {
+  const source = { screenX: 100, screenY: 100, outerWidth: 600, outerHeight: 500 };
+  const main = { screenX: -900, screenY: 0, outerWidth: 1200, outerHeight: 720 };
+  assert.equal(tabDropDestination({ screenX: -100, screenY: 150 }, source, main), "main");
+  assert.equal(tabDropDestination({ screenX: 150, screenY: 150 }, source, main), "source");
+  assert.equal(tabDropDestination({ screenX: 0, screenY: 0 }, source, main), "main");
+  assert.equal(tabDropDestination({ screenX: 1200, screenY: 400 }, source, main), "outside");
+  assert.equal(tabDropDestination({ screenX: -100, screenY: 150 }, source, null), "outside");
+});
+
+test("accepts only current return requests from detached windows", () => {
+  const request = {
+    documentId: 42,
+    sourceLabel: "document-42-token",
+    readyEvent: "scixml-return-token-ready",
+    expiresAt: 10_000,
+    selection: { anchor: 10, head: 42 },
+  };
+  assert.deepEqual(returnDocumentRequest(request, 5_000), request);
+  assert.equal(returnDocumentRequest(request, 10_001), null);
+  assert.equal(returnDocumentRequest({ ...request, sourceLabel: "main" }, 5_000), null);
+  assert.equal(returnDocumentRequest({ ...request, selection: { anchor: -1, head: 42 } }, 5_000), null);
 });
 
 test("places the cursor inside a newly completed attribute value", () => {

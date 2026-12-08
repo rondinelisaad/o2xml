@@ -35,6 +35,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { cursorPosition, primaryMonitor } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 import { approveApplicationClose, type ApplicationCloseDecision } from "./application-close";
@@ -53,7 +54,16 @@ import {
   isAttributeCompletionPosition,
   otherAttributeNames,
 } from "./editor-completion";
-import { detachedDocumentRequest, isOutsideWindowDrop } from "./windowing";
+import {
+  detachedDocumentRequest,
+  MAIN_WINDOW_LABEL,
+  RETURN_DOCUMENT_EVENT,
+  returnDocumentRequest,
+  tabDropDestination,
+  WINDOW_TRANSFER_TIMEOUT_MS,
+  type ReturnDocumentResult,
+  type WindowBounds,
+} from "./windowing";
 import { groupDiagnostics } from "./problem-groups";
 import {
   comparisonHighlights,
@@ -233,6 +243,7 @@ app.innerHTML = `
   </div>
   <div id="tab-context-menu" class="tab-context-menu" hidden>
     <button id="detach-tab" type="button">${t("document.detach")}</button>
+    <button id="return-tab" type="button" hidden>${t("document.returnToMain")}</button>
     <button id="close-all-tabs" type="button">${t("document.closeAll")}</button>
   </div>
   <dialog id="unsaved-dialog" class="unsaved-dialog">
@@ -298,6 +309,7 @@ const splitTitle = requiredElement<HTMLElement>("#split-title");
 const splitClose = requiredElement<HTMLButtonElement>("#split-close");
 const tabContextMenu = requiredElement<HTMLDivElement>("#tab-context-menu");
 const detachTabButton = requiredElement<HTMLButtonElement>("#detach-tab");
+const returnTabButton = requiredElement<HTMLButtonElement>("#return-tab");
 const closeAllTabsButton = requiredElement<HTMLButtonElement>("#close-all-tabs");
 const unsavedDialog = requiredElement<HTMLDialogElement>("#unsaved-dialog");
 const unsavedMessage = requiredElement<HTMLParagraphElement>("#unsaved-message");
@@ -365,6 +377,10 @@ let activeAuthorPreview: AuthorPreviewPayload | null = null;
 let externalCheckInProgress = false;
 let linkedTagDispatch = false;
 let tabContextDocumentId: number | null = null;
+let movingDocument = false;
+
+const workspaceWindow = getCurrentWebviewWindow();
+const isMainWindow = workspaceWindow.label === MAIN_WINDOW_LABEL;
 
 const storedFontSize = Number(
   window.localStorage.getItem("scixml.editorFontSize") ?? window.localStorage.getItem("o2xml.editorFontSize"),
@@ -905,32 +921,12 @@ function renderTabs(): void {
   const nodes = documents.map((item) => {
     const tab = window.document.createElement("div");
     tab.className = item.id === activeId ? "tab active" : "tab";
-    tab.draggable = true;
     tab.dataset.documentId = String(item.id);
     tab.title = item.path ?? t("document.unsaved");
     const activate = window.document.createElement("button");
     activate.className = "tab-label";
     activate.textContent = `${item.name}${item.dirty ? " •" : ""}`;
     activate.addEventListener("click", () => activateDocument(item.id));
-    tab.addEventListener("dragstart", (event) => {
-      event.dataTransfer?.setData("application/x-scixml-document", String(item.id));
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-    });
-    tab.addEventListener("dragend", (event) => {
-      const outside = isOutsideWindowDrop(event, {
-        screenX: window.screenX,
-        screenY: window.screenY,
-        outerWidth: window.outerWidth,
-        outerHeight: window.outerHeight,
-      });
-      if (outside) void detachDocument(item.id);
-    });
-    tab.addEventListener("dragover", (event) => event.preventDefault());
-    tab.addEventListener("drop", (event) => {
-      event.preventDefault();
-      const sourceId = Number(event.dataTransfer?.getData("application/x-scixml-document"));
-      reorderDocument(sourceId, item.id);
-    });
     tab.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       showTabContextMenu(event.clientX, event.clientY, item.id);
@@ -984,6 +980,7 @@ function closeSplitPane(): void {
 
 function showTabContextMenu(x: number, y: number, documentId: number): void {
   tabContextDocumentId = documentId;
+  returnTabButton.hidden = isMainWindow;
   tabContextMenu.hidden = false;
   tabContextMenu.style.left = `${Math.min(x, window.innerWidth - 180)}px`;
   tabContextMenu.style.top = `${Math.min(y, window.innerHeight - 90)}px`;
@@ -1005,41 +1002,171 @@ function removeLocalDocument(id: number): void {
   }
 }
 
-async function detachDocument(id: number): Promise<void> {
+interface TabMoveResponse {
+  documentId: number;
+  result?: ReturnDocumentResult;
+}
+
+async function awaitTabMove(
+  documentId: number,
+  readyEvent: string,
+  start: () => Promise<void>,
+): Promise<TabMoveResponse> {
+  let timeout: number | undefined;
+  let stopListening: (() => void) | undefined;
+  let resolveResponse: (reply: TabMoveResponse) => void = () => {};
+  let rejectResponse: (error: Error) => void = () => {};
+  const response = new Promise<TabMoveResponse>((resolve, reject) => {
+    resolveResponse = resolve;
+    rejectResponse = reject;
+  });
+  try {
+    stopListening = await workspaceWindow.listen<TabMoveResponse>(readyEvent, ({ payload }) => {
+      if (payload?.documentId === documentId) resolveResponse(payload);
+    });
+    timeout = window.setTimeout(() => {
+      rejectResponse(new Error(t("document.moveTimeout")));
+    }, WINDOW_TRANSFER_TIMEOUT_MS);
+    const [, reply] = await Promise.all([start(), response]);
+    return reply;
+  } finally {
+    window.clearTimeout(timeout);
+    stopListening?.();
+  }
+}
+
+async function moveDocument(
+  id: number,
+  action: (document: OpenDocument) => Promise<void>,
+  failureStatus: "status.detachFailed" | "status.returnFailed",
+): Promise<void> {
   tabContextMenu.hidden = true;
   tabContextDocumentId = null;
+  if (movingDocument || applicationCloseInProgress || comparison || openingComparison) return;
   const document = documents.find((candidate) => candidate.id === id);
   if (!document) return;
-  if (activeId !== id) activateDocument(id);
-  if (document.dirty && !(await synchronize(document))) return;
 
-  const label = `document-${id}-${crypto.randomUUID()}`;
-  const readyEvent = `scixml-${label}-ready`;
-  const source = getCurrentWebviewWindow();
-  const parameters = new URLSearchParams({
-    detachedDocument: String(id),
-    sourceWindow: source.label,
-    readyEvent,
-  });
-  const stopReadyListener = await source.once<{ documentId: number }>(readyEvent, (event) => {
-    if (event.payload.documentId !== id) return;
+  movingDocument = true;
+  shellHost.inert = true;
+  try {
+    if (document.savePromise) await document.savePromise;
+    if (document.dirty && !(await synchronize(document))) return;
+    await action(document);
     removeLocalDocument(id);
-    setStatus(t("status.detached", { name: document.name }));
-  });
-  const detached = new WebviewWindow(label, {
-    url: `/?${parameters.toString()}`,
-    title: `${document.name} — SciXML`,
-    width: Math.max(900, Math.round(window.outerWidth * 0.8)),
-    height: Math.max(600, Math.round(window.outerHeight * 0.8)),
-    minWidth: 420,
-    minHeight: 600,
-    center: true,
-    focus: true,
-  });
-  detached.once("tauri://error", (event) => {
-    stopReadyListener();
-    setStatus(t("status.detachFailed", { reason: String(event.payload) }), true);
-  });
+    setStatus(t(failureStatus === "status.returnFailed" ? "status.returnedToMain" : "status.detached", {
+      name: document.name,
+    }));
+    if (!isMainWindow && documents.length === 0) {
+      await workspaceWindow.destroy().catch((error: unknown) => {
+        setStatus(t("status.closeFailed", { reason: String(error) }), true);
+      });
+    }
+  } catch (error) {
+    setStatus(t(failureStatus, { reason: error instanceof Error ? error.message : String(error) }), true);
+  } finally {
+    movingDocument = false;
+    shellHost.inert = false;
+  }
+}
+
+async function detachDocument(id: number): Promise<void> {
+  await moveDocument(id, async (document) => {
+    const label = `document-${id}-${crypto.randomUUID()}`;
+    const readyEvent = `scixml-${label}-ready`;
+    const parameters = new URLSearchParams({
+      detachedDocument: String(id),
+      sourceWindow: workspaceWindow.label,
+      readyEvent,
+    });
+    let detached: WebviewWindow | undefined;
+    try {
+      await awaitTabMove(id, readyEvent, () => new Promise<void>((resolve, reject) => {
+        detached = new WebviewWindow(label, {
+          url: `/?${parameters.toString()}`,
+          title: `${document.name} — SciXML`,
+          width: Math.max(900, Math.round(window.outerWidth * 0.8)),
+          height: Math.max(600, Math.round(window.outerHeight * 0.8)),
+          minWidth: 420,
+          minHeight: 600,
+          center: true,
+          focus: true,
+        });
+        void detached.once("tauri://created", () => resolve()).catch(reject);
+        void detached.once("tauri://error", ({ payload }) => reject(new Error(String(payload)))).catch(reject);
+      }));
+    } catch (error) {
+      if (detached && await WebviewWindow.getByLabel(label)) {
+        await detached.destroy().catch(() => {});
+      }
+      throw error;
+    }
+  }, "status.detachFailed");
+}
+
+async function returnDocument(id: number): Promise<void> {
+  if (isMainWindow) return;
+  await moveDocument(id, async (document) => {
+    const main = await WebviewWindow.getByLabel(MAIN_WINDOW_LABEL);
+    if (!main) throw new Error(t("document.mainWindowUnavailable"));
+    const state = activeId === id ? editor.state : document.viewState;
+    const { anchor, head } = state.selection.main;
+    const readyEvent = `scixml-return-${crypto.randomUUID()}-ready`;
+    const reply = await awaitTabMove(id, readyEvent, () =>
+      workspaceWindow.emitTo(main.label, RETURN_DOCUMENT_EVENT, {
+        documentId: id,
+        sourceLabel: workspaceWindow.label,
+        readyEvent,
+        expiresAt: Date.now() + WINDOW_TRANSFER_TIMEOUT_MS,
+        selection: { anchor, head },
+      }));
+    if (reply.result === "busy") throw new Error(t("document.mainWindowBusy"));
+    if (reply.result === "already-open") throw new Error(t("document.alreadyOpenInMain"));
+    if (reply.result !== "accepted") throw new Error(t("document.mainWindowUnavailable"));
+  }, "status.returnFailed");
+}
+
+function workspaceBusyForTransfer(): boolean {
+  return movingDocument || applicationCloseInProgress || unsavedDialog.open || comparison !== null || openingComparison;
+}
+
+async function acceptReturnedDocument(value: unknown): Promise<void> {
+  const request = returnDocumentRequest(value);
+  if (!request) return;
+  const sendResult = (result: ReturnDocumentResult): Promise<void> =>
+    workspaceWindow.emitTo(request.sourceLabel, request.readyEvent, { documentId: request.documentId, result });
+  let inserted = false;
+  try {
+    if (workspaceBusyForTransfer()) {
+      await sendResult("busy");
+      return;
+    }
+    const payload = await invoke<DocumentPayload>("get_document", { id: request.documentId });
+    const source = await WebviewWindow.getByLabel(request.sourceLabel);
+    if (!source || Date.now() > request.expiresAt) return;
+    if (workspaceBusyForTransfer()) {
+      await sendResult("busy");
+      return;
+    }
+    if (payload.path && documents.some((item) => item.path === payload.path && item.id !== payload.id)) {
+      await sendResult("already-open");
+      return;
+    }
+    inserted = !documents.some((item) => item.id === payload.id);
+    const opened = registerDocument(payload);
+    if (inserted) {
+      const clamp = (position: number): number => Math.min(position, opened.viewState.doc.length);
+      opened.viewState = opened.viewState.update({
+        selection: { anchor: clamp(request.selection.anchor), head: clamp(request.selection.head) },
+      }).state;
+    }
+    activateDocument(opened.id);
+    if (inserted) editor.dispatch({ scrollIntoView: true });
+    await sendResult("accepted");
+    setStatus(t("status.returnReceived", { name: opened.name }));
+  } catch {
+    if (inserted) removeLocalDocument(request.documentId);
+    await sendResult("failed").catch(() => {});
+  }
 }
 
 function setStatus(message: string, error = false): void {
@@ -2197,7 +2324,7 @@ async function installApplicationCloseGuard(): Promise<void> {
   const applicationWindow = getCurrentWebviewWindow();
   await applicationWindow.onCloseRequested(async (event) => {
     event.preventDefault();
-    if (applicationCloseInProgress) return;
+    if (applicationCloseInProgress || movingDocument) return;
     applicationCloseInProgress = true;
     try {
       const approved = await approveApplicationClose({
@@ -2231,7 +2358,7 @@ function showEmptyWorkspace(): void {
 }
 
 async function openPaths(paths: string[]): Promise<void> {
-  if (comparison || openingComparison) return;
+  if (comparison || openingComparison || movingDocument) return;
   const supported = /\.(?:xml|xsd|xsl|xslt|rng|sch|dtd)$/iu;
   const uniquePaths = [...new Set(paths.filter((path) => supported.test(path)))];
   for (const path of uniquePaths) {
@@ -2296,11 +2423,11 @@ async function closeAllDocuments(): Promise<void> {
 
 async function checkExternalChange(): Promise<void> {
   const document = activeDocument();
-  if (!document?.path || externalCheckInProgress || comparison || openingComparison) return;
+  if (!document?.path || externalCheckInProgress || comparison || openingComparison || movingDocument) return;
   externalCheckInProgress = true;
   try {
     const result = await invoke<ExternalChangePayload>("check_external_change", { id: document.id });
-    if (document.id !== activeId || result.status === "unchanged" || comparison || openingComparison) return;
+    if (document.id !== activeId || result.status === "unchanged" || comparison || openingComparison || movingDocument) return;
     if (result.status === "deleted") {
       window.alert(t("document.deletedExternally", { name: document.name }));
       await invoke("acknowledge_external_change", { id: document.id });
@@ -2701,20 +2828,110 @@ function changeLanguage(value: string): void {
 document.documentElement.dataset.theme = dark ? "dark" : "light";
 setupLayoutControls();
 
-editorSurface.addEventListener("dragover", (event) => {
-  if (!event.dataTransfer?.types.includes("application/x-scixml-document")) return;
-  event.preventDefault();
-  editorSurface.classList.add("tab-drop-target");
-});
-editorSurface.addEventListener("dragleave", () => editorSurface.classList.remove("tab-drop-target"));
-editorSurface.addEventListener("drop", (event) => {
-  event.preventDefault();
+interface TabDrag {
+  documentId: number;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  moved: boolean;
+}
+
+let tabDrag: TabDrag | null = null;
+const macDesktopCoordinates = navigator.userAgent.includes("Macintosh");
+
+async function tabWindowBounds(target: WebviewWindow): Promise<WindowBounds> {
+  const [position, size, scale] = await Promise.all([
+    target.outerPosition(),
+    target.outerSize(),
+    macDesktopCoordinates ? target.scaleFactor() : 1,
+  ]);
+  return {
+    screenX: position.x / scale,
+    screenY: position.y / scale,
+    outerWidth: size.width / scale,
+    outerHeight: size.height / scale,
+  };
+}
+
+async function finishOutsideTabDrag(id: number): Promise<void> {
+  try {
+    const [position, source, main, primary] = await Promise.all([
+      cursorPosition(),
+      tabWindowBounds(workspaceWindow),
+      isMainWindow ? null : WebviewWindow.getByLabel(MAIN_WINDOW_LABEL),
+      macDesktopCoordinates ? primaryMonitor() : null,
+    ]);
+    const scale = primary?.scaleFactor ?? 1;
+    const mainBounds = main && await main.isVisible() && !await main.isMinimized()
+      ? await tabWindowBounds(main) : null;
+    const drop = tabDropDestination({ screenX: position.x / scale, screenY: position.y / scale }, source, mainBounds);
+    if (drop === "main") await returnDocument(id);
+    if (drop === "outside" && (isMainWindow || documents.length > 1)) await detachDocument(id);
+  } catch (error) {
+    setStatus(t("status.tabMoveFailed", { reason: String(error) }), true);
+  }
+}
+
+function clearTabDrag(): void {
+  const drag = tabDrag;
+  tabDrag = null;
+  if (drag && tabsHost.hasPointerCapture(drag.pointerId)) tabsHost.releasePointerCapture(drag.pointerId);
+  tabsHost.classList.remove("tab-dragging");
   editorSurface.classList.remove("tab-drop-target");
-  showSplitDocument(Number(event.dataTransfer?.getData("application/x-scixml-document")));
+}
+
+tabsHost.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || !event.isPrimary || movingDocument || tabDrag) return;
+  const label = (event.target as Element).closest(".tab-label");
+  const tab = label?.closest<HTMLElement>("[data-document-id]");
+  if (!tab) return;
+  tabDrag = {
+    documentId: Number(tab.dataset.documentId),
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    moved: false,
+  };
 });
+window.addEventListener("pointermove", (event) => {
+  const drag = tabDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if ((event.buttons & 1) === 0) {
+    clearTabDrag();
+    return;
+  }
+  if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return;
+  if (!drag.moved) {
+    tabsHost.setPointerCapture(event.pointerId);
+    tabsHost.classList.add("tab-dragging");
+    drag.moved = true;
+  }
+  event.preventDefault();
+  const target = window.document.elementFromPoint(event.clientX, event.clientY);
+  editorSurface.classList.toggle("tab-drop-target", Boolean(target && editorSurface.contains(target)));
+});
+window.addEventListener("pointerup", (event) => {
+  const drag = tabDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  clearTabDrag();
+  if (!drag.moved) return;
+  event.preventDefault();
+  const target = window.document.elementFromPoint(event.clientX, event.clientY);
+  const tab = target?.closest<HTMLElement>("[data-document-id]");
+  if (tab) reorderDocument(drag.documentId, Number(tab.dataset.documentId));
+  else if (target && editorSurface.contains(target)) showSplitDocument(drag.documentId);
+  else void finishOutsideTabDrag(drag.documentId);
+});
+window.addEventListener("pointercancel", (event) => {
+  if (tabDrag?.pointerId === event.pointerId) clearTabDrag();
+});
+tabsHost.addEventListener("lostpointercapture", () => clearTabDrag());
 splitClose.addEventListener("click", closeSplitPane);
 detachTabButton.addEventListener("click", () => {
   if (tabContextDocumentId !== null) void detachDocument(tabContextDocumentId);
+});
+returnTabButton.addEventListener("click", () => {
+  if (tabContextDocumentId !== null) void returnDocument(tabContextDocumentId);
 });
 closeAllTabsButton.addEventListener("click", () => void closeAllDocuments());
 window.addEventListener("pointerdown", (event) => {
@@ -2789,6 +3006,12 @@ diffSaveRight.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && tabDrag) {
+    clearTabDrag();
+    event.preventDefault();
+    return;
+  }
+  if (movingDocument) return;
   const modifier = event.metaKey || event.ctrlKey;
   if (comparison && modifier && ["s", "o", "w"].includes(event.key.toLowerCase())) {
     event.preventDefault();
@@ -2832,9 +3055,9 @@ window.setInterval(() => {
 
 void getCurrentWebview().onDragDropEvent((event) => {
   const shell = requiredElement<HTMLElement>(".shell");
-  if (event.payload.type === "enter" || event.payload.type === "over") {
-    shell.classList.add("drag-active");
-  } else {
+  if (event.payload.type === "enter") {
+    shell.classList.toggle("drag-active", event.payload.paths.length > 0);
+  } else if (event.payload.type !== "over") {
     shell.classList.remove("drag-active");
   }
   if (event.payload.type === "drop") void openPaths(event.payload.paths);
@@ -2844,6 +3067,15 @@ void getCurrentWebview().onDragDropEvent((event) => {
 
 async function initializeWorkspace(): Promise<void> {
   showEmptyWorkspace();
+  if (isMainWindow) {
+    try {
+      await workspaceWindow.listen<unknown>(RETURN_DOCUMENT_EVENT, ({ payload }) => {
+        void acceptReturnedDocument(payload);
+      });
+    } catch (error) {
+      setStatus(t("status.tabMoveFailed", { reason: String(error) }), true);
+    }
+  }
   const request = detachedDocumentRequest(window.location.search);
   if (!request) return;
   try {
