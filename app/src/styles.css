@@ -270,26 +270,29 @@ h2 { margin: 0; padding: 10px 12px 7px; color: var(--muted); font-size: 11px; le
 .output-view-controls button { border: 0; border-radius: 4px; padding: 4px 9px; background: transparent; color: var(--text); cursor: pointer; }
 .output-view-controls button.active { background: var(--accent); color: white; }
 .html-preview { width: 100%; height: calc(100% - 69px); border: 0; background: white; }
-.diff-dialog { position: fixed; inset: 0; z-index: 20; padding: 28px; background: rgb(0 0 0 / .45); }
-.diff-dialog[hidden] { display: none; }
-.diff-window { display: grid; grid-template-rows: auto auto minmax(0, 1fr); width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel); box-shadow: 0 16px 48px rgb(0 0 0 / .3); }
-.diff-header { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
-.diff-header .muted { margin-right: auto; padding: 0; }
+.diff-dialog { position: fixed; inset: 18px; width: calc(100% - 36px); height: calc(100% - 36px); max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: transparent; color: var(--text); }
+.diff-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.diff-window { display: grid; grid-template-rows: auto auto minmax(0, 1fr); width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.diff-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.diff-header .muted { flex: 1 1 130px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0; }
 .diff-header label { color: var(--muted); font-size: 12px; }
-.diff-header button, .diff-hunks button { border: 1px solid var(--border); border-radius: 4px; padding: 5px 9px; background: var(--panel-2); color: var(--text); cursor: pointer; }
-.diff-hunks { display: flex; gap: 5px; min-height: 36px; padding: 5px 8px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.diff-header button, .diff-hunks button, .diff-pane-header button { border: 1px solid var(--border); border-radius: 4px; padding: 5px 9px; background: var(--panel-2); color: var(--text); cursor: pointer; }
+.diff-pane-header button:disabled { opacity: .55; cursor: default; }
+.diff-hunks { display: flex; gap: 5px; padding: 5px 8px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.diff-hunks:empty { display: none; }
+.diff-hunks[inert] { opacity: .55; }
 .diff-hunk { display: flex; flex: 0 0 auto; }
 .diff-hunk > button:first-child { border-radius: 4px 0 0 4px; }
 .diff-hunk > .diff-apply { border-left: 0; border-radius: 0 4px 4px 0; color: var(--accent); }
-.diff-panes { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+.diff-panes { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
 .diff-panes section { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
 .diff-panes section + section { border-left: 1px solid var(--border); }
-.diff-code { min-height: 0; overflow: auto; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; }
-.diff-code > pre { margin: 0; padding: 8px; white-space: pre; }
-.diff-line { display: grid; grid-template-columns: 52px minmax(max-content, 1fr); min-height: 19px; white-space: pre; }
-.diff-line > span { position: sticky; left: 0; padding: 1px 8px; color: var(--muted); text-align: right; background: var(--panel-2); user-select: none; }
-.diff-line > code { padding: 1px 8px; }
-.diff-line.changed > span, .diff-line.changed > code { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.diff-pane-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.diff-pane-header h2 { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+.diff-code { min-width: 0; min-height: 0; overflow: hidden; }
+.diff-code .cm-scroller { overscroll-behavior: contain; }
+#diff-left .diff-change { background-color: color-mix(in srgb, #ed695b 33%, var(--panel)); }
+#diff-right .diff-change { background-color: color-mix(in srgb, #43b48c 38%, var(--panel)); }
 .tab-context-menu { position: fixed; z-index: 50; min-width: 160px; padding: 4px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
 .tab-context-menu[hidden] { display: none; }
 .tab-context-menu button { width: 100%; border: 0; border-radius: 3px; padding: 7px 10px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }

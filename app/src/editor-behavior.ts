@@ -1,7 +1,71 @@
-import { syntaxTree } from "@codemirror/language";
-import type { ChangeSet, ChangeSpec, EditorState } from "@codemirror/state";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { EditorSelection, type ChangeSet, type ChangeSpec, type EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 
 type SyntaxNode = ReturnType<typeof syntaxTree>["topNode"];
+
+const tagClickTokens = new Set(["StartTag", "StartCloseTag", "TagName", "EndTag", "SelfCloseEndTag"]);
+const elementTags = new Set(["OpenTag", "CloseTag", "SelfClosingTag"]);
+const selectionParseChunk = 64 * 1024;
+const selectionParseBudgetMs = 65;
+
+export function elementSelectionAt(
+  state: EditorState,
+  position: number,
+  side: -1 | 1,
+): EditorSelection | null {
+  const clickedCharacter = side === -1 ? position - 1 : position;
+  if (clickedCharacter < 0 || clickedCharacter >= state.doc.length) return null;
+
+  let tree = syntaxTree(state);
+  const deadline = Date.now() + selectionParseBudgetMs;
+  for (;;) {
+    const token = tree.resolveInner(position, side);
+    const tag = tagClickTokens.has(token.name) ? token.parent : null;
+    const element = tag && elementTags.has(tag.name) ? tag.parent : null;
+    if (tag && element?.name === "Element") {
+      if (tag.name === "SelfClosingTag" && tag.getChild("SelfCloseEndTag")) {
+        return EditorSelection.single(tag.to, tag.from);
+      }
+      const open = element.firstChild;
+      const close = element.lastChild;
+      if (
+        open?.name === "OpenTag" && open.getChild("EndTag")
+        && close?.name === "CloseTag" && close.getChild("EndTag")
+      ) {
+        // Keep the active end at the clicked tag, including for offscreen closing tags.
+        return tag.name === "CloseTag"
+          ? EditorSelection.single(open.from, close.to)
+          : EditorSelection.single(close.to, open.from);
+      }
+    }
+    if (tree.length >= state.doc.length || (clickedCharacter < tree.length && !element)) return null;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
+    const upto = Math.min(state.doc.length, Math.max(tree.length, position) + selectionParseChunk);
+    const next = ensureSyntaxTree(state, upto, remaining);
+    if (!next || next.length <= tree.length) return null;
+    tree = next;
+  }
+}
+
+export const selectXmlElementOnDoubleClick = EditorView.mouseSelectionStyle.of((view, event) => {
+  if (event.button !== 0 || event.detail !== 2 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+    return null;
+  }
+  const hit = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY });
+  if (!hit) return null;
+
+  const initialSelection = elementSelectionAt(view.state, hit.pos, hit.assoc);
+  if (!initialSelection) return null;
+  let selection = initialSelection;
+  return {
+    get: () => selection,
+    update(update) {
+      if (update.docChanged) selection = selection.map(update.changes);
+    },
+  };
+});
 
 function nearest(node: SyntaxNode, name: string): SyntaxNode | null {
   for (let current: SyntaxNode | null = node; current; current = current.parent) {

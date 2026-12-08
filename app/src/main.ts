@@ -22,7 +22,7 @@ import {
 import { xml } from "@codemirror/lang-xml";
 import { tags } from "@lezer/highlight";
 import { searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
 import { oneDarkTheme } from "@codemirror/theme-one-dark";
 import {
   EditorView,
@@ -46,7 +46,7 @@ import {
   t,
   type MessageKey,
 } from "./i18n";
-import { linkedClosingTagChange } from "./editor-behavior";
+import { linkedClosingTagChange, selectXmlElementOnDoubleClick } from "./editor-behavior";
 import {
   attributeApplication,
   attributeTextContext,
@@ -55,6 +55,15 @@ import {
 } from "./editor-completion";
 import { detachedDocumentRequest, isOutsideWindowDrop } from "./windowing";
 import { groupDiagnostics } from "./problem-groups";
+import {
+  comparisonHighlights,
+  comparisonLinePairs,
+  comparisonScrollTop,
+  correspondingLine,
+  highlightComparison,
+  topComparisonLine,
+  type LinePair,
+} from "./comparison-editor";
 
 import type {
   AnalysisPayload,
@@ -66,6 +75,7 @@ import type {
   AuthorTextRun,
   Diagnostic,
   DiffPayload,
+  XmlDiffHunk,
   DocumentPayload,
   ExternalChangePayload,
   DtdCompletionPayload,
@@ -74,7 +84,6 @@ import type {
   GridEditPayload,
   GridPayload,
   JatsInspection,
-  MergePayload,
   OutlineEntry,
   ProjectPayload,
   SourceSpan,
@@ -87,6 +96,21 @@ import type {
 interface OpenDocument extends DocumentPayload {
   viewState: EditorState;
   syncPromise?: Promise<boolean>;
+  savePromise?: Promise<boolean>;
+}
+
+interface Comparison {
+  left: OpenDocument;
+  originalLeftText: Text;
+  right: OpenDocument;
+  rightView: EditorView;
+  focusedSide: "left" | "right";
+  generation: number;
+  timer?: number;
+  refreshing: boolean;
+  applying: boolean;
+  pairs: LinePair[];
+  stopScrollSync: () => void;
 }
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -233,22 +257,32 @@ app.innerHTML = `
       </div>
     </form>
   </dialog>
-  <div id="diff-dialog" class="diff-dialog" hidden>
-    <div class="diff-window" role="dialog" aria-modal="true" aria-labelledby="diff-title">
+  <dialog id="diff-dialog" class="diff-dialog" aria-labelledby="diff-title">
+    <div class="diff-window">
       <header class="diff-header">
         <strong id="diff-title">${t("diff.title")}</strong>
-        <span id="diff-summary" class="muted"></span>
+        <span id="diff-summary" class="muted" role="status"></span>
         <label><input id="diff-ignore-whitespace" type="checkbox" /> ${t("diff.ignoreWhitespace")}</label>
         <button id="diff-use-right" type="button">${t("diff.useRight")}</button>
         <button id="diff-close" type="button">${t("diff.close")}</button>
       </header>
       <div id="diff-hunks" class="diff-hunks"></div>
       <div class="diff-panes">
-        <section><h2 id="diff-left-title">${t("diff.current")}</h2><div id="diff-left" class="diff-code"></div></section>
-        <section><h2 id="diff-right-title">${t("diff.selected")}</h2><div id="diff-right" class="diff-code"></div></section>
+        <section aria-labelledby="diff-left-title">
+          <header class="diff-pane-header"><h2 id="diff-left-title"></h2>
+            <button id="diff-save-left" type="button" aria-label="${t("diff.saveLeft")}">${t("menu.save")}</button>
+          </header>
+          <div id="diff-left" class="diff-code"></div>
+        </section>
+        <section aria-labelledby="diff-right-title">
+          <header class="diff-pane-header"><h2 id="diff-right-title"></h2>
+            <button id="diff-save-right" type="button" aria-label="${t("diff.saveRight")}">${t("menu.save")}</button>
+          </header>
+          <div id="diff-right" class="diff-code"></div>
+        </section>
       </div>
     </div>
-  </div>
+  </dialog>
 `;
 
 const editorHost = requiredElement<HTMLDivElement>("#editor");
@@ -299,7 +333,7 @@ const authorButton = requiredElement<HTMLButtonElement>("[data-action='author']"
 const transformScenario = requiredElement<HTMLSelectElement>("#transform-scenario");
 const transformButton = requiredElement<HTMLButtonElement>("[data-action='transform']");
 const outputPanel = requiredElement<HTMLDivElement>("#output-panel");
-const diffDialog = requiredElement<HTMLDivElement>("#diff-dialog");
+const diffDialog = requiredElement<HTMLDialogElement>("#diff-dialog");
 const diffSummary = requiredElement<HTMLSpanElement>("#diff-summary");
 const diffHunks = requiredElement<HTMLDivElement>("#diff-hunks");
 const diffLeft = requiredElement<HTMLDivElement>("#diff-left");
@@ -308,6 +342,8 @@ const diffLeftTitle = requiredElement<HTMLHeadingElement>("#diff-left-title");
 const diffRightTitle = requiredElement<HTMLHeadingElement>("#diff-right-title");
 const diffIgnoreWhitespace = requiredElement<HTMLInputElement>("#diff-ignore-whitespace");
 const diffUseRight = requiredElement<HTMLButtonElement>("#diff-use-right");
+const diffSaveLeft = requiredElement<HTMLButtonElement>("#diff-save-left");
+const diffSaveRight = requiredElement<HTMLButtonElement>("#diff-save-right");
 const languageSelect = requiredElement<HTMLSelectElement>("#language");
 languageSelect.value = getLocale();
 
@@ -321,8 +357,8 @@ let activeId: number | null = null;
 let splitDocumentId: number | null = null;
 let analysisTimer: number | undefined;
 let suppressChanges = false;
-let diffOtherPath: string | null = null;
-let activeDiff: DiffPayload | null = null;
+let comparison: Comparison | null = null;
+let openingComparison = false;
 let authorActive = false;
 let activeAuthor: AuthorPayload | null = null;
 let activeAuthorPreview: AuthorPreviewPayload | null = null;
@@ -365,13 +401,14 @@ function baseExtensions(): Extension[] {
     closeBrackets(),
     autocompletion({ override: [schemaCompletionSource] }),
     xml(),
+    selectXmlElementOnDoubleClick,
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     syntaxTheme.of(syntaxHighlighting(xmlHighlightStyle(dark))),
     keymap.of([
       {
         key: "Mod-Shift-f",
         run: () => {
-          void formatActive();
+          if (!comparison) void formatActive();
           return true;
         },
       },
@@ -385,18 +422,29 @@ function baseExtensions(): Extension[] {
     ]),
     EditorView.lineWrapping,
     editorZoom.of(editorFontSizeExtension()),
+    comparisonHighlights,
     EditorView.updateListener.of((update) => {
+      const session = comparison;
+      const isRight = session && update.view === session.rightView;
+      if (session && update.focusChanged && update.view.hasFocus) {
+        session.focusedSide = isRight ? "right" : "left";
+      }
       if (!update.docChanged || suppressChanges) return;
       if (synchronizeClosingTag(update)) return;
-      const cursor = update.state.selection.main.head;
-      if (isAttributeCompletionPosition(update.state.doc.toString(), cursor)) {
-        window.queueMicrotask(() => startCompletion(update.view));
-      }
-      const document = activeDocument();
+      const document = isRight ? session.right : activeDocument();
       if (!document) return;
       document.viewState = update.state;
       document.dirty = true;
       renderTabs();
+      if (session) {
+        renderComparisonDocuments(session);
+        scheduleComparison(session);
+        return;
+      }
+      const cursor = update.state.selection.main.head;
+      if (isAttributeCompletionPosition(update.state.doc.toString(), cursor)) {
+        window.queueMicrotask(() => startCompletion(update.view));
+      }
       scheduleAnalysis(document);
     }),
     theme.of(dark ? oneDarkTheme : []),
@@ -408,6 +456,7 @@ function readOnlyExtensions(): Extension[] {
     lineNumbers(),
     foldGutter(),
     xml(),
+    selectXmlElementOnDoubleClick,
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     syntaxTheme.of(syntaxHighlighting(xmlHighlightStyle(dark))),
     EditorView.lineWrapping,
@@ -457,6 +506,7 @@ function setEditorFontSize(value: number): void {
   const effect = editorZoom.reconfigure(editorFontSizeExtension());
   editor.dispatch({ effects: effect });
   splitEditor.dispatch({ effects: effect });
+  comparison?.rightView.dispatch({ effects: effect });
   setStatus(t("status.zoom", { percent: Math.round((next / 14) * 100) }));
 }
 
@@ -593,7 +643,8 @@ async function requestSchemaCompletion(
           presentAttributes: presentAttributes.map((name) => expandedName(name, bindings, true)),
         },
       });
-      if (document.id !== activeId || result.revision !== document.revision) return null;
+      if (document.id !== activeId && document !== comparison?.right) return null;
+      if (result.revision !== document.revision) return null;
       return {
         revision: result.revision,
         children: result.children.map((name) => lexicalName(name, bindings, false)),
@@ -611,7 +662,8 @@ async function requestSchemaCompletion(
       precedingChildren,
       presentAttributes,
     });
-    return document.id === activeId && result.revision === document.revision ? result : null;
+    return (document.id === activeId || document === comparison?.right)
+      && result.revision === document.revision ? result : null;
   } catch (error) {
     if (reportErrors) setStatus(String(error), true);
     return null;
@@ -621,7 +673,8 @@ async function requestSchemaCompletion(
 async function schemaCompletionSource(
   context: CompletionContext,
 ): Promise<CompletionResult | null> {
-  const document = activeDocument();
+  const session = comparison;
+  const document = session && context.view === session.rightView ? session.right : activeDocument();
   if (!document) return null;
   const tree = syntaxTree(context.state);
   const resolved = tree.resolveInner(Math.max(0, context.pos - 1), 1);
@@ -823,13 +876,29 @@ function activateDocument(id: number): void {
   void analyze(next);
 }
 
-function addDocument(payload: DocumentPayload): void {
+function registerDocument(payload: DocumentPayload): OpenDocument {
+  const existing = documents.find((document) => document.id === payload.id);
+  if (existing) return existing;
   const document: OpenDocument = {
     ...payload,
     viewState: createEditorState(payload.text),
   };
   documents.push(document);
-  activateDocument(document.id);
+  return document;
+}
+
+function addDocument(payload: DocumentPayload): void {
+  activateDocument(registerDocument(payload).id);
+}
+
+async function loadOpenDocument(path: string): Promise<OpenDocument> {
+  const existing = documents.find((document) => document.path === path);
+  if (existing) return existing;
+  const payload = await invoke<DocumentPayload>("open_document", {
+    path,
+    knownIds: documents.map((document) => document.id),
+  });
+  return registerDocument(payload);
 }
 
 function renderTabs(): void {
@@ -989,19 +1058,20 @@ async function synchronizeAndAnalyze(document: OpenDocument): Promise<void> {
 }
 
 async function synchronize(document: OpenDocument): Promise<boolean> {
-  if (document.syncPromise) return document.syncPromise;
-  if (activeId !== document.id) return false;
-  const text = editor.state.doc.toString();
+  if (document.syncPromise) {
+    if (!(await document.syncPromise)) return false;
+    return synchronize(document);
+  }
+  const text = document.viewState.doc.toString();
   if (text === document.text) return true;
 
   const operation = (async (): Promise<boolean> => {
     try {
-      const revision = await invoke<number>("update_document", {
+      document.revision = await invoke<number>("update_document", {
         id: document.id,
         baseRevision: document.revision,
         text,
       });
-      document.revision = revision;
       document.text = text;
       return true;
     } catch (error) {
@@ -1012,15 +1082,12 @@ async function synchronize(document: OpenDocument): Promise<boolean> {
   document.syncPromise = operation;
 
   try {
-    const succeeded = await operation;
-    if (!succeeded) return false;
+    if (!(await operation)) return false;
   } finally {
     document.syncPromise = undefined;
   }
 
-  if (activeId === document.id && editor.state.doc.toString() !== document.text) {
-    return synchronize(document);
-  }
+  if (document.viewState.doc.toString() !== document.text) return synchronize(document);
   return true;
 }
 
@@ -1828,143 +1895,249 @@ async function runXQuery(): Promise<void> {
 }
 
 async function openDiff(): Promise<void> {
-  const document = activeDocument();
-  if (!document) return;
-  const selected = await open({
-    multiple: false,
-    filters: [{ name: "XML", extensions: ["xml", "xsd", "xsl", "xslt", "rng", "sch"] }],
-  });
-  if (!selected) return;
-  diffOtherPath = selected;
-  await compareWithSelectedFile();
-}
-
-async function compareWithSelectedFile(): Promise<void> {
-  const document = activeDocument();
-  if (!document || !diffOtherPath) return;
-  if (document.dirty && !(await synchronize(document))) return;
-  setStatus(t("status.comparing"));
+  const left = activeDocument();
+  if (!left || comparison || openingComparison) return;
+  openingComparison = true;
   try {
-    const result = await invoke<DiffPayload>("compare_document", {
-      id: document.id,
-      otherPath: diffOtherPath,
-      ignoreWhitespaceOnlyText: diffIgnoreWhitespace.checked,
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: "XML", extensions: ["xml", "xsd", "xsl", "xslt", "rng", "sch"] }],
     });
-    if (document.id !== activeId || result.revision !== document.revision) return;
-    activeDiff = result;
-    renderDiff(document, result);
-    diffDialog.hidden = false;
-    setStatus(
-      result.report.semanticEqual
-        ? t("status.semanticEqual")
-        : t("status.xmlDifferences", { count: result.report.hunks.length }),
-    );
+    if (!selected || left !== activeDocument()) return;
+    const right = await loadOpenDocument(selected);
+    if (left !== activeDocument()) return;
+    if (left === right) {
+      setStatus(t("diff.sameFile"), true);
+      return;
+    }
+
+    showSourceMode();
+    if (analysisTimer !== undefined) window.clearTimeout(analysisTimer);
+    const rightView = new EditorView({ parent: diffRight, state: right.viewState });
+    diffLeft.append(editor.dom);
+    const session: Comparison = {
+      left,
+      originalLeftText: editor.state.doc,
+      right,
+      rightView,
+      focusedSide: "left",
+      generation: 0,
+      refreshing: false,
+      applying: false,
+      pairs: comparisonLinePairs([], editor.state.doc.lines, rightView.state.doc.lines),
+      stopScrollSync: () => {},
+    };
+    comparison = session;
+    session.stopScrollSync = syncComparisonScrolling(session);
+    installEditorZoom(rightView);
+    renderTabs();
+    renderComparisonDocuments(session);
+    diffDialog.showModal();
+    editor.requestMeasure();
+    editor.focus();
+    editor.scrollDOM.scrollTop = 0;
+    rightView.scrollDOM.scrollTop = 0;
+    scheduleComparison(session, 0);
   } catch (error) {
     setStatus(String(error), true);
+  } finally {
+    openingComparison = false;
   }
 }
 
-function renderDiff(document: OpenDocument, result: DiffPayload): void {
-  diffLeftTitle.textContent = document.name;
-  diffRightTitle.textContent = result.otherName;
-  diffSummary.textContent = result.report.semanticEqual
+function closeComparison(): void {
+  const session = comparison;
+  if (!session) return;
+  comparison = null;
+  window.clearTimeout(session.timer);
+  session.stopScrollSync();
+  highlightComparison(editor, "", []);
+  highlightComparison(session.rightView, "", []);
+  session.left.viewState = editor.state;
+  session.right.viewState = session.rightView.state;
+  session.rightView.destroy();
+  editorHost.append(editor.dom);
+  diffDialog.close();
+  editor.requestMeasure();
+  editor.focus();
+  if (splitDocumentId === session.right.id) showSplitDocument(session.right.id);
+  if (session.left.dirty || !editor.state.doc.eq(session.originalLeftText)) scheduleAnalysis(session.left);
+}
+
+function renderComparisonDocuments(session: Comparison): void {
+  for (const [document, title, saveButton] of [
+    [session.left, diffLeftTitle, diffSaveLeft],
+    [session.right, diffRightTitle, diffSaveRight],
+  ] as const) {
+    title.textContent = document.name + (document.dirty ? " •" : "");
+    title.title = document.path ?? t("document.unsaved");
+    saveButton.disabled = !document.dirty || document.savePromise !== undefined;
+  }
+}
+
+function syncComparisonScrolling(session: Comparison): () => void {
+  const views = [editor, session.rightView] as const;
+  const lastTop = views.map((view) => view.scrollDOM.scrollTop);
+  let frame = 0;
+  const connect = (side: 0 | 1): (() => void) => {
+    const source = views[side];
+    const target = views[side === 0 ? 1 : 0];
+    const targetSide = side === 0 ? 1 : 0;
+    const onScroll = (): void => {
+      const top = source.scrollDOM.scrollTop;
+      if (lastTop[side] === top) return;
+      lastTop[side] = top;
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const line = correspondingLine(topComparisonLine(source), session.pairs, side);
+        target.scrollDOM.scrollTop = comparisonScrollTop(target, line);
+        lastTop[targetSide] = target.scrollDOM.scrollTop;
+      });
+    };
+    source.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
+    return () => source.scrollDOM.removeEventListener("scroll", onScroll);
+  };
+  const disconnect = [connect(0), connect(1)];
+  return () => {
+    window.cancelAnimationFrame(frame);
+    disconnect.forEach((remove) => remove());
+  };
+}
+
+function setComparisonStatus(message: string, error = false): void {
+  diffSummary.textContent = message;
+  diffSummary.classList.toggle("error-text", error);
+  diffSummary.title = message;
+}
+
+function scheduleComparison(session: Comparison, delay = 250): void {
+  session.generation += 1;
+  diffHunks.inert = true;
+  setComparisonStatus(t("status.comparing"));
+  window.clearTimeout(session.timer);
+  session.timer = window.setTimeout(() => {
+    session.timer = undefined;
+    void refreshComparison(session);
+  }, delay);
+}
+
+function comparisonSources(session: Comparison): { left: string; right: string } {
+  return {
+    left: editor.state.doc.toString(),
+    right: session.rightView.state.doc.toString(),
+  };
+}
+
+async function refreshComparison(session: Comparison): Promise<void> {
+  if (comparison !== session || session.refreshing) return;
+  session.refreshing = true;
+  const generation = session.generation;
+  const sources = comparisonSources(session);
+  try {
+    const result = await invoke<DiffPayload>("compare_document", {
+      id: session.left.id,
+      sources,
+      ignoreWhitespaceOnlyText: diffIgnoreWhitespace.checked,
+    });
+    if (comparison !== session || generation !== session.generation) return;
+    highlightComparison(editor, sources.left, result.highlights.left);
+    highlightComparison(session.rightView, sources.right, result.highlights.right);
+    session.pairs = comparisonLinePairs(
+      result.linePairs, editor.state.doc.lines, session.rightView.state.doc.lines,
+    );
+    renderComparisonHunks(session, result, generation);
+    diffHunks.inert = false;
+  } catch (error) {
+    if (comparison !== session || generation !== session.generation) return;
+    highlightComparison(editor, "", []);
+    highlightComparison(session.rightView, "", []);
+    diffHunks.replaceChildren();
+    setComparisonStatus(t("diff.refreshFailed", { reason: String(error) }), true);
+  } finally {
+    session.refreshing = false;
+    if (comparison === session && generation !== session.generation && session.timer === undefined) {
+      void refreshComparison(session);
+    }
+  }
+}
+
+function renderComparisonHunks(session: Comparison, result: DiffPayload, generation: number): void {
+  setComparisonStatus(result.report.semanticEqual
     ? result.report.exactEqual ? t("diff.exactMatch") : t("diff.semanticMatch")
     : t("diff.hunks", {
       count: result.report.hunks.length,
       coarse: result.report.coarse ? t("diff.coarse") : "",
-    });
-  renderDiffLines(diffLeft, document.text, result.report.hunks.flatMap((hunk) => hunk.left ? [hunk.left] : []), "left");
-  renderDiffLines(diffRight, result.otherText, result.report.hunks.flatMap((hunk) => hunk.right ? [hunk.right] : []), "right");
+    }));
   const buttons = result.report.hunks.map((hunk, index) => {
+    const leftLine = hunk.left?.start.line ?? hunk.leftAnchor.line;
+    const rightLine = hunk.right?.start.line ?? hunk.rightAnchor.line;
     const group = window.document.createElement("div");
     group.className = "diff-hunk";
     const button = window.document.createElement("button");
     button.type = "button";
-    button.textContent = `${index + 1}. ${hunk.kind} · ${hunk.leftTokens}→${hunk.rightTokens}`;
+    button.textContent = t("diff.hunkLabel", {
+      index: index + 1, kind: t(`diff.kind.${hunk.kind}`), left: leftLine, right: rightLine,
+    });
     button.addEventListener("click", () => {
-      scrollDiffLine(diffLeft, hunk.left?.start.line ?? hunk.leftAnchor.line);
-      scrollDiffLine(diffRight, hunk.right?.start.line ?? hunk.rightAnchor.line);
+      for (const [view, line] of [[editor, leftLine], [session.rightView, rightLine]] as const) {
+        const position = view.state.doc.line(line).from;
+        view.dispatch({ effects: EditorView.scrollIntoView(position, { y: "center" }) });
+      }
     });
     const apply = window.document.createElement("button");
     apply.type = "button";
     apply.className = "diff-apply";
     apply.textContent = t("diff.apply");
     apply.title = t("diff.applyTitle");
-    apply.addEventListener("click", () => void applyDiffHunk(index));
+    apply.addEventListener("click", () => void applyComparisonHunk(session, hunk, generation));
     group.append(button, apply);
     return group;
   });
   diffHunks.replaceChildren(...buttons);
 }
 
-async function applyDiffHunk(index: number): Promise<void> {
-  const document = activeDocument();
-  if (!document || !activeDiff || !diffOtherPath || activeDiff.revision !== document.revision) {
-    setStatus(t("status.comparisonStale"), true);
-    return;
-  }
-  setStatus(t("status.validatingMerge"));
+async function applyComparisonHunk(session: Comparison, hunk: XmlDiffHunk, generation: number): Promise<void> {
+  if (comparison !== session || generation !== session.generation || session.applying) return;
+  session.applying = true;
+  setComparisonStatus(t("status.validatingMerge"));
   try {
-    const payload = await invoke<MergePayload>("merge_diff_hunk", {
-      id: document.id,
-      otherPath: diffOtherPath,
-      ignoreWhitespaceOnlyText: diffIgnoreWhitespace.checked,
-      hunkIndex: index,
-    });
-    if (document.id !== activeId || payload.revision !== document.revision) return;
-    editor.dispatch({
-      changes: { from: 0, to: editor.state.doc.length, insert: payload.text },
-    });
-    diffDialog.hidden = true;
-    setStatus(t("status.hunkApplied"));
+    const sources = comparisonSources(session);
+    const merged = await invoke<string>("merge_diff_hunk", { id: session.left.id, sources, hunk });
+    if (comparison !== session || generation !== session.generation) return;
+    const start = hunk.left?.start.byte ?? hunk.leftAnchor.byte;
+    const end = hunk.left?.end.byte ?? start;
+    const from = byteToUtf16(sources.left, start);
+    const to = byteToUtf16(sources.left, end);
+    const replacement = merged.slice(from, merged.length - (sources.left.length - to));
+    editor.dispatch({ changes: { from, to, insert: replacement } });
+    setComparisonStatus(t("status.hunkApplied"));
   } catch (error) {
-    setStatus(String(error), true);
+    if (comparison === session && generation === session.generation) {
+      setComparisonStatus(String(error), true);
+    }
+  } finally {
+    session.applying = false;
   }
-}
-
-function renderDiffLines(host: HTMLDivElement, source: string, spans: SourceSpan[], side: string): void {
-  const lines = source.split(/\r?\n/u);
-  if (lines.length > 50_000) {
-    const preview = window.document.createElement("pre");
-    preview.textContent = `${source.slice(0, 2 * 1024 * 1024)}\n${t("diff.displayLimited")}`;
-    host.replaceChildren(preview);
-    return;
-  }
-  const changed = new Set<number>();
-  for (const span of spans) {
-    for (let line = span.start.line; line <= span.end.line; line += 1) changed.add(line);
-  }
-  host.replaceChildren(...lines.map((line, index) => {
-    const number = index + 1;
-    const row = window.document.createElement("div");
-    row.id = `diff-${side}-${number}`;
-    row.className = changed.has(number) ? "diff-line changed" : "diff-line";
-    const gutter = window.document.createElement("span");
-    gutter.textContent = String(number);
-    const content = window.document.createElement("code");
-    content.textContent = line || " ";
-    row.append(gutter, content);
-    return row;
-  }));
-}
-
-function scrollDiffLine(host: HTMLDivElement, line: number | undefined): void {
-  if (!line) return;
-  const row = host.querySelector<HTMLElement>(`#${CSS.escape(`diff-${host === diffLeft ? "left" : "right"}-${line}`)}`);
-  if (row) host.scrollTop = Math.max(0, row.offsetTop - host.clientHeight / 3);
 }
 
 function useRightDiffVersion(): void {
-  const document = activeDocument();
-  if (!document || !activeDiff || activeDiff.revision !== document.revision) {
-    setStatus(t("status.comparisonStale"), true);
-    return;
-  }
+  if (!comparison) return;
   editor.dispatch({
-    changes: { from: 0, to: editor.state.doc.length, insert: activeDiff.otherText },
+    changes: { from: 0, to: editor.state.doc.length, insert: comparison.rightView.state.doc },
   });
-  diffDialog.hidden = true;
-  setStatus(t("status.rightApplied"));
+  setComparisonStatus(t("status.rightApplied"));
+}
+
+async function saveComparisonSide(session: Comparison, side: "left" | "right"): Promise<void> {
+  session.focusedSide = side;
+  const document = session[side];
+  if (!document.dirty || document.savePromise) return;
+  const saving = saveOpenDocument(document, true);
+  renderComparisonDocuments(session);
+  const saved = await saving;
+  if (comparison !== session) return;
+  renderComparisonDocuments(session);
+  if (saved) setComparisonStatus(t("diff.savedFile", { name: document.name }));
 }
 
 async function createNew(): Promise<void> {
@@ -1996,8 +2169,7 @@ async function approveDocumentClose(document: OpenDocument): Promise<boolean> {
   const decision = await requestUnsavedDecision(document);
   if (decision === "cancel") return false;
   if (decision === "discard") return true;
-  activateDocument(document.id);
-  return saveActiveDocument();
+  return saveOpenDocument(document);
 }
 
 function requestApplicationCloseDecision(dirtyCount: number): Promise<ApplicationCloseDecision> {
@@ -2016,8 +2188,7 @@ function requestApplicationCloseDecision(dirtyCount: number): Promise<Applicatio
 
 async function saveDocumentBeforeApplicationClose(document: OpenDocument): Promise<boolean> {
   if (!document.dirty) return true;
-  activateDocument(document.id);
-  return saveActiveDocument();
+  return saveOpenDocument(document, comparison !== null);
 }
 
 let applicationCloseInProgress = false;
@@ -2060,16 +2231,14 @@ function showEmptyWorkspace(): void {
 }
 
 async function openPaths(paths: string[]): Promise<void> {
+  if (comparison || openingComparison) return;
   const supported = /\.(?:xml|xsd|xsl|xslt|rng|sch|dtd)$/iu;
   const uniquePaths = [...new Set(paths.filter((path) => supported.test(path)))];
   for (const path of uniquePaths) {
-    const existing = documents.find((document) => document.path === path);
-    if (existing) {
-      activateDocument(existing.id);
-      continue;
-    }
     try {
-      addDocument(await invoke<DocumentPayload>("open_document", { path }));
+      const opened = await loadOpenDocument(path);
+      if (comparison) return;
+      activateDocument(opened.id);
     } catch (error) {
       setStatus(`${path}: ${String(error)}`, true);
     }
@@ -2127,11 +2296,11 @@ async function closeAllDocuments(): Promise<void> {
 
 async function checkExternalChange(): Promise<void> {
   const document = activeDocument();
-  if (!document?.path || externalCheckInProgress) return;
+  if (!document?.path || externalCheckInProgress || comparison || openingComparison) return;
   externalCheckInProgress = true;
   try {
     const result = await invoke<ExternalChangePayload>("check_external_change", { id: document.id });
-    if (document.id !== activeId || result.status === "unchanged") return;
+    if (document.id !== activeId || result.status === "unchanged" || comparison || openingComparison) return;
     if (result.status === "deleted") {
       window.alert(t("document.deletedExternally", { name: document.name }));
       await invoke("acknowledge_external_change", { id: document.id });
@@ -2162,19 +2331,47 @@ async function checkExternalChange(): Promise<void> {
 
 async function saveActiveDocument(): Promise<boolean> {
   const document = activeDocument();
-  if (!document) return false;
-  if (document.dirty && !(await synchronize(document))) return false;
-  const target = document.path ?? await save({ defaultPath: document.name, filters: [{ name: "XML", extensions: ["xml"] }] });
-  if (!target) return false;
+  return document ? saveOpenDocument(document) : false;
+}
+
+async function saveOpenDocument(document: OpenDocument, checkDisk = false): Promise<boolean> {
+  if (document.savePromise) return document.savePromise;
+  const session = comparison;
+  const other = document === session?.left ? session.right : document === session?.right ? session.left : undefined;
+  const operation = (async (): Promise<boolean> => {
+    try {
+      if (checkDisk && document.path) {
+        const disk = await invoke<ExternalChangePayload>("check_external_change", { id: document.id });
+        if (disk.status !== "unchanged"
+          && !window.confirm(t("diff.overwriteChanged", { name: document.name }))) return false;
+      }
+      const target = document.path ?? await save({
+        defaultPath: document.name,
+        filters: [{ name: "XML", extensions: ["xml"] }],
+      });
+      if (!target || (document.dirty && !(await synchronize(document)))) return false;
+      const payload = await invoke<DocumentPayload>("save_document", {
+        id: document.id,
+        path: target,
+        comparisonOtherId: other?.id,
+      });
+      document.path = payload.path;
+      document.name = payload.name;
+      document.dirty = !document.viewState.doc.eq(document.viewState.toText(payload.text));
+      renderTabs();
+      setStatus(t("status.saved"));
+      return true;
+    } catch (error) {
+      setStatus(String(error), true);
+      if (comparison) setComparisonStatus(String(error), true);
+      return false;
+    }
+  })();
+  document.savePromise = operation;
   try {
-    const payload = await invoke<DocumentPayload>("save_document", { id: document.id, path: target });
-    Object.assign(document, payload, { viewState: editor.state });
-    renderTabs();
-    setStatus(t("status.saved"));
-    return true;
-  } catch (error) {
-    setStatus(String(error), true);
-    return false;
+    return await operation;
+  } finally {
+    document.savePromise = undefined;
   }
 }
 
@@ -2575,14 +2772,32 @@ xqueryExpression.addEventListener("keydown", (event) => {
     void runXQuery();
   }
 });
-requiredElement<HTMLButtonElement>("#diff-close").addEventListener("click", () => {
-  diffDialog.hidden = true;
+requiredElement<HTMLButtonElement>("#diff-close").addEventListener("click", closeComparison);
+diffDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeComparison();
 });
 diffUseRight.addEventListener("click", useRightDiffVersion);
-diffIgnoreWhitespace.addEventListener("change", () => void compareWithSelectedFile());
+diffIgnoreWhitespace.addEventListener("change", () => {
+  if (comparison) scheduleComparison(comparison, 0);
+});
+diffSaveLeft.addEventListener("click", () => {
+  if (comparison) void saveComparisonSide(comparison, "left");
+});
+diffSaveRight.addEventListener("click", () => {
+  if (comparison) void saveComparisonSide(comparison, "right");
+});
 
 window.addEventListener("keydown", (event) => {
   const modifier = event.metaKey || event.ctrlKey;
+  if (comparison && modifier && ["s", "o", "w"].includes(event.key.toLowerCase())) {
+    event.preventDefault();
+    if (!applicationCloseDialog.open) {
+      if (event.key.toLowerCase() === "s") void saveComparisonSide(comparison, comparison.focusedSide);
+      if (event.key.toLowerCase() === "w") closeComparison();
+    }
+    return;
+  }
   if (modifier && event.key.toLowerCase() === "s") {
     event.preventDefault();
     void saveFile();

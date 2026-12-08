@@ -1,3 +1,8 @@
+use std::{
+    ops::Range,
+    time::{Duration, Instant},
+};
+
 use quick_xml::{
     escape::unescape,
     events::{BytesStart, Event},
@@ -6,13 +11,15 @@ use quick_xml::{
     XmlVersion,
 };
 use serde::{Deserialize, Serialize};
+use similar::{capture_diff_slices_deadline, Algorithm, DiffOp, DiffTag};
 use thiserror::Error;
 use xml_document::LineIndex;
 use xml_domain::{Revision, SourcePosition, SourceSpan};
 
 const MAX_INPUT_BYTES: usize = 128 * 1024 * 1024;
 const MAX_TOKENS: usize = 50_000;
-const MAX_LCS_CELLS: usize = 4_000_000;
+const DIFF_TIMEOUT: Duration = Duration::from_millis(300);
+const MAX_INLINE_BYTES: usize = 32 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct XmlDiffOptions {
@@ -53,6 +60,23 @@ pub fn compare(
     right: &str,
     options: XmlDiffOptions,
 ) -> Result<XmlDiffReport, XmlDiffError> {
+    compare_internal(left, right, options, false).map(|(report, _)| report)
+}
+
+pub fn compare_aligned(
+    left: &str,
+    right: &str,
+    options: XmlDiffOptions,
+) -> Result<(XmlDiffReport, Vec<[usize; 2]>), XmlDiffError> {
+    compare_internal(left, right, options, true)
+}
+
+fn compare_internal(
+    left: &str,
+    right: &str,
+    options: XmlDiffOptions,
+    align_lines: bool,
+) -> Result<(XmlDiffReport, Vec<[usize; 2]>), XmlDiffError> {
     if left.len() > MAX_INPUT_BYTES || right.len() > MAX_INPUT_BYTES {
         return Err(XmlDiffError::InputTooLarge {
             limit: MAX_INPUT_BYTES,
@@ -60,34 +84,53 @@ pub fn compare(
     }
     let left_tokens = tokenize(left, options)?;
     let right_tokens = tokenize(right, options)?;
-    if left_tokens
+    let semantic_equal = left_tokens
         .iter()
         .map(|token| &token.canonical)
-        .eq(right_tokens.iter().map(|token| &token.canonical))
-    {
-        return Ok(XmlDiffReport {
-            semantic_equal: true,
-            exact_equal: left == right,
-            hunks: Vec::new(),
-            coarse: false,
-        });
+        .eq(right_tokens.iter().map(|token| &token.canonical));
+    let exact_equal = left == right;
+    if semantic_equal && (!align_lines || exact_equal) {
+        return Ok((
+            XmlDiffReport {
+                semantic_equal,
+                exact_equal,
+                hunks: Vec::new(),
+                coarse: false,
+            },
+            Vec::new(),
+        ));
     }
-    let cells = left_tokens
-        .len()
-        .saturating_add(1)
-        .saturating_mul(right_tokens.len().saturating_add(1));
-    let (ranges, coarse) = if cells <= MAX_LCS_CELLS {
-        (lcs_ranges(&left_tokens, &right_tokens), false)
-    } else {
-        (coarse_ranges(&left_tokens, &right_tokens), true)
-    };
+    let left_keys: Vec<&str> = left_tokens
+        .iter()
+        .map(|token| token.canonical.as_str())
+        .collect();
+    let right_keys: Vec<&str> = right_tokens
+        .iter()
+        .map(|token| token.canonical.as_str())
+        .collect();
+    let deadline = Instant::now() + DIFF_TIMEOUT;
+    let operations =
+        capture_diff_slices_deadline(Algorithm::Myers, &left_keys, &right_keys, Some(deadline));
+    let coarse = Instant::now() >= deadline;
     let left_index = LineIndex::new(left);
     let right_index = LineIndex::new(right);
-    let hunks = ranges
+    let line_pairs = if align_lines {
+        matching_lines(
+            &operations,
+            (&left_index, &left_tokens),
+            (&right_index, &right_tokens),
+        )
+    } else {
+        Vec::new()
+    };
+    let hunks = operations
         .into_iter()
-        .map(|range| {
-            let left_count = range.left_end.saturating_sub(range.left_start);
-            let right_count = range.right_end.saturating_sub(range.right_start);
+        .filter(|operation| operation.tag() != DiffTag::Equal)
+        .map(|operation| {
+            let left_range = operation.old_range();
+            let right_range = operation.new_range();
+            let left_count = left_range.len();
+            let right_count = right_range.len();
             XmlDiffHunk {
                 kind: match (left_count, right_count) {
                     (0, _) => DiffKind::Added,
@@ -98,29 +141,64 @@ pub fn compare(
                     left,
                     &left_index,
                     &left_tokens,
-                    range.left_start,
-                    range.left_end,
+                    left_range.start,
+                    left_range.end,
                 ),
                 right: token_span(
                     right,
                     &right_index,
                     &right_tokens,
-                    range.right_start,
-                    range.right_end,
+                    right_range.start,
+                    right_range.end,
                 ),
-                left_anchor: token_anchor(left, &left_index, &left_tokens, range.left_start),
-                right_anchor: token_anchor(right, &right_index, &right_tokens, range.right_start),
+                left_anchor: token_anchor(left, &left_index, &left_tokens, left_range.start),
+                right_anchor: token_anchor(right, &right_index, &right_tokens, right_range.start),
                 left_tokens: left_count,
                 right_tokens: right_count,
             }
         })
         .collect();
-    Ok(XmlDiffReport {
-        semantic_equal: false,
-        exact_equal: false,
-        hunks,
-        coarse,
-    })
+    Ok((
+        XmlDiffReport {
+            semantic_equal,
+            exact_equal,
+            hunks,
+            coarse,
+        },
+        line_pairs,
+    ))
+}
+
+fn matching_lines(
+    operations: &[DiffOp],
+    (left_index, left_tokens): (&LineIndex, &[Token]),
+    (right_index, right_tokens): (&LineIndex, &[Token]),
+) -> Vec<[usize; 2]> {
+    let mut pairs = Vec::new();
+    for operation in operations
+        .iter()
+        .filter(|operation| operation.tag() == DiffTag::Equal)
+    {
+        let mut previous = None;
+        let mut run_offset = None;
+        for (left, right) in left_tokens[operation.old_range()]
+            .iter()
+            .zip(&right_tokens[operation.new_range()])
+        {
+            let left = left_index.line_number(left.start);
+            let right = right_index.line_number(right.start);
+            let offset = right as isize - left as isize;
+            if run_offset != Some(offset) {
+                pairs.extend(previous);
+                pairs.push([left, right]);
+                run_offset = Some(offset);
+            }
+            previous = Some([left, right]);
+        }
+        pairs.extend(previous);
+    }
+    pairs.dedup();
+    pairs
 }
 
 /// Apply one semantic hunk from `right` to `left`, then reject the result unless
@@ -137,22 +215,15 @@ pub fn merge_hunk(
         .hunks
         .get(hunk_index)
         .ok_or(XmlDiffError::UnknownHunk { index: hunk_index })?;
-    let left_start = hunk
-        .left
-        .as_ref()
-        .map_or(hunk.left_anchor.byte, |span| span.start.byte);
-    let left_end = hunk
-        .left
-        .as_ref()
-        .map_or(hunk.left_anchor.byte, |span| span.end.byte);
-    let right_start = hunk
-        .right
-        .as_ref()
-        .map_or(hunk.right_anchor.byte, |span| span.start.byte);
-    let right_end = hunk
-        .right
-        .as_ref()
-        .map_or(hunk.right_anchor.byte, |span| span.end.byte);
+    apply_hunk(left, right, hunk)
+}
+
+/// Apply the ranges from a comparison of the same two source snapshots.
+pub fn apply_hunk(left: &str, right: &str, hunk: &XmlDiffHunk) -> Result<String, XmlDiffError> {
+    let left_range = hunk_range(hunk.left.as_ref(), hunk.left_anchor.byte);
+    let right_range = hunk_range(hunk.right.as_ref(), hunk.right_anchor.byte);
+    let (left_start, left_end) = (left_range.start, left_range.end);
+    let (right_start, right_end) = (right_range.start, right_range.end);
     let replacement = right
         .get(right_start..right_end)
         .ok_or(XmlDiffError::InvalidSpan)?;
@@ -342,94 +413,99 @@ fn push_token(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-struct DiffRange {
-    left_start: usize,
-    left_end: usize,
-    right_start: usize,
-    right_end: usize,
+fn hunk_range(span: Option<&SourceSpan>, anchor: usize) -> Range<usize> {
+    span.map_or(anchor..anchor, |span| span.start.byte..span.end.byte)
 }
 
-fn lcs_ranges(left: &[Token], right: &[Token]) -> Vec<DiffRange> {
-    let columns = right.len() + 1;
-    let mut matrix = vec![0_u32; (left.len() + 1) * columns];
-    for left_index in (0..left.len()).rev() {
-        for right_index in (0..right.len()).rev() {
-            let index = left_index * columns + right_index;
-            matrix[index] = if left[left_index].canonical == right[right_index].canonical {
-                matrix[(left_index + 1) * columns + right_index + 1].saturating_add(1)
-            } else {
-                matrix[(left_index + 1) * columns + right_index]
-                    .max(matrix[left_index * columns + right_index + 1])
-            };
-        }
-    }
-    let mut ranges = Vec::new();
-    let mut left_index = 0;
-    let mut right_index = 0;
-    while left_index < left.len() || right_index < right.len() {
-        if left_index < left.len()
-            && right_index < right.len()
-            && left[left_index].canonical == right[right_index].canonical
+#[derive(Debug, Default, Serialize)]
+pub struct DiffHighlights {
+    pub left: Vec<Range<usize>>,
+    pub right: Vec<Range<usize>>,
+}
+
+/// Refine semantic hunks for display while keeping the XML token ranges used by merge.
+pub fn highlights(left: &str, right: &str, report: &XmlDiffReport) -> DiffHighlights {
+    let mut highlights = DiffHighlights::default();
+    let deadline = Instant::now() + DIFF_TIMEOUT;
+    for hunk in &report.hunks {
+        let left_range = hunk_range(hunk.left.as_ref(), hunk.left_anchor.byte);
+        let right_range = hunk_range(hunk.right.as_ref(), hunk.right_anchor.byte);
+        let Some(left_text) = left.get(left_range.clone()) else {
+            continue;
+        };
+        let Some(right_text) = right.get(right_range.clone()) else {
+            continue;
+        };
+
+        let prefix: usize = left_text
+            .chars()
+            .zip(right_text.chars())
+            .take_while(|(left, right)| left == right)
+            .map(|(character, _)| character.len_utf8())
+            .sum();
+        let suffix: usize = left_text[prefix..]
+            .chars()
+            .rev()
+            .zip(right_text[prefix..].chars().rev())
+            .take_while(|(left, right)| left == right)
+            .map(|(character, _)| character.len_utf8())
+            .sum();
+        let left_range = left_range.start + prefix..left_range.end - suffix;
+        let right_range = right_range.start + prefix..right_range.end - suffix;
+
+        if left_range.is_empty()
+            || right_range.is_empty()
+            || left_range.len() + right_range.len() > MAX_INLINE_BYTES
+            || Instant::now() >= deadline
         {
-            left_index += 1;
-            right_index += 1;
+            highlights
+                .left
+                .extend((!left_range.is_empty()).then_some(left_range));
+            highlights
+                .right
+                .extend((!right_range.is_empty()).then_some(right_range));
             continue;
         }
-        let left_start = left_index;
-        let right_start = right_index;
-        while left_index < left.len() || right_index < right.len() {
-            if left_index < left.len()
-                && right_index < right.len()
-                && left[left_index].canonical == right[right_index].canonical
-            {
-                break;
+
+        let left_characters: Vec<char> = left[left_range.clone()].chars().collect();
+        let right_characters: Vec<char> = right[right_range.clone()].chars().collect();
+        let left_offsets = char_offsets(&left_characters, left_range.start);
+        let right_offsets = char_offsets(&right_characters, right_range.start);
+        for operation in capture_diff_slices_deadline(
+            Algorithm::Myers,
+            &left_characters,
+            &right_characters,
+            Some(deadline),
+        ) {
+            if operation.tag() == DiffTag::Equal {
+                continue;
             }
-            let remove_score = if left_index < left.len() {
-                matrix[(left_index + 1) * columns + right_index]
-            } else {
-                0
-            };
-            let add_score = if right_index < right.len() {
-                matrix[left_index * columns + right_index + 1]
-            } else {
-                0
-            };
-            if left_index < left.len() && (right_index == right.len() || remove_score >= add_score)
-            {
-                left_index += 1;
-            } else {
-                right_index += 1;
+            let old = operation.old_range();
+            let new = operation.new_range();
+            if !old.is_empty() {
+                highlights
+                    .left
+                    .push(left_offsets[old.start]..left_offsets[old.end]);
+            }
+            if !new.is_empty() {
+                highlights
+                    .right
+                    .push(right_offsets[new.start]..right_offsets[new.end]);
             }
         }
-        ranges.push(DiffRange {
-            left_start,
-            left_end: left_index,
-            right_start,
-            right_end: right_index,
-        });
     }
-    ranges
+    highlights
 }
 
-fn coarse_ranges(left: &[Token], right: &[Token]) -> Vec<DiffRange> {
-    let prefix = left
-        .iter()
-        .zip(right)
-        .take_while(|(left, right)| left.canonical == right.canonical)
-        .count();
-    let suffix = left[prefix..]
-        .iter()
-        .rev()
-        .zip(right[prefix..].iter().rev())
-        .take_while(|(left, right)| left.canonical == right.canonical)
-        .count();
-    vec![DiffRange {
-        left_start: prefix,
-        left_end: left.len().saturating_sub(suffix),
-        right_start: prefix,
-        right_end: right.len().saturating_sub(suffix),
-    }]
+fn char_offsets(characters: &[char], start: usize) -> Vec<usize> {
+    let mut offsets = Vec::with_capacity(characters.len() + 1);
+    offsets.push(start);
+    let mut offset = start;
+    for character in characters {
+        offset += character.len_utf8();
+        offsets.push(offset);
+    }
+    offsets
 }
 
 fn token_span(
@@ -531,6 +607,40 @@ mod tests {
         assert_eq!(changed, "<article><title>New</title></article>");
         let added = merge_hunk(&changed, right, XmlDiffOptions::default(), 0)?;
         assert_eq!(added, right);
+        Ok(())
+    }
+
+    #[test]
+    fn separates_distant_edits_in_large_xml_and_highlights_only_changed_text(
+    ) -> Result<(), XmlDiffError> {
+        let paragraphs = "  <p>Conteúdo editorial repetido.</p>\n".repeat(3500);
+        let left =
+            format!("<article>\n  <day>09</day>\n{paragraphs}  <title>Café 📘</title>\n</article>");
+        let right =
+            format!("<article>\n  <day>16</day>\n{paragraphs}  <title>Café 📙</title>\n</article>");
+        let report = compare(&left, &right, XmlDiffOptions::default())?;
+        assert_eq!(report.hunks.len(), 2);
+        let spans = highlights(&left, &right, &report);
+        let left_changes: Vec<&str> = spans.left.into_iter().map(|range| &left[range]).collect();
+        let right_changes: Vec<&str> = spans.right.into_iter().map(|range| &right[range]).collect();
+        assert_eq!(left_changes, ["09", "📘"]);
+        assert_eq!(right_changes, ["16", "📙"]);
+        Ok(())
+    }
+
+    #[test]
+    fn aligns_matching_lines_after_insertions_with_formatting_whitespace_ignored(
+    ) -> Result<(), XmlDiffError> {
+        let left = "<article>\n  <title>Same</title>\n  <body>Same</body>\n</article>";
+        let right = "<article>\n  <title>Same</title>\n  <note>\n    <p>New</p>\n  </note>\n  <body>Same</body>\n</article>";
+        let options = XmlDiffOptions {
+            ignore_whitespace_only_text: true,
+        };
+        let (report, pairs) = compare_aligned(left, right, options)?;
+        assert_eq!(report.hunks.len(), 1);
+        assert!(pairs.contains(&[2, 2]));
+        assert!(pairs.contains(&[3, 6]));
+        assert!(pairs.contains(&[4, 7]));
         Ok(())
     }
 

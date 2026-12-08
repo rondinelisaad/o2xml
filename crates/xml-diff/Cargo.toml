@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 quick-xml.workspace = true
 serde.workspace = true
+similar = { version = "3.2.1", default-features = false, features = ["std"] }
 thiserror.workspace = true
 xml-document = { path = "../xml-document" }
 xml-domain = { path = "../xml-domain" }

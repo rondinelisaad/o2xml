@@ -153,15 +153,18 @@ impl LineIndex {
     }
 
     #[must_use]
+    pub fn line_number(&self, byte: usize) -> usize {
+        self.line_starts
+            .partition_point(|start| *start <= byte.min(self.len_bytes))
+    }
+
+    #[must_use]
     pub fn position(&self, source: &str, byte: usize) -> SourcePosition {
         let mut safe_byte = byte.min(self.len_bytes).min(source.len());
         while safe_byte > 0 && !source.is_char_boundary(safe_byte) {
             safe_byte -= 1;
         }
-        let line_index = self
-            .line_starts
-            .partition_point(|start| *start <= safe_byte)
-            - 1;
+        let line_index = self.line_number(safe_byte) - 1;
         let line_start = self.line_starts[line_index];
         let column = source[line_start..safe_byte].chars().count() + 1;
         SourcePosition {

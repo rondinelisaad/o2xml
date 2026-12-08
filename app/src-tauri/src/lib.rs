@@ -1,4 +1,5 @@
 mod audit;
+mod startup_window;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -19,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{path::BaseDirectory, AppHandle, Manager, State};
 use tracing_subscriber::EnvFilter;
 use xml_author::AuthorDocument;
-use xml_diff::{XmlDiffOptions, XmlDiffReport};
+use xml_diff::{DiffHighlights, XmlDiffHunk, XmlDiffOptions, XmlDiffReport};
 use xml_document::{LineIndex, XmlDocument};
 use xml_domain::{Diagnostic, OutlineEntry, Revision, Severity};
 use xml_dtd::{DtdIndexEngine, DtdIndexRequest, Libxml2DtdIndexEngine};
@@ -148,20 +149,28 @@ struct XQueryPayload {
     truncated: bool,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DiffPayload {
-    revision: Revision,
-    other_name: String,
-    other_text: String,
-    report: XmlDiffReport,
+#[derive(Debug, Deserialize)]
+struct DiffSources {
+    left: String,
+    right: String,
+}
+
+impl DiffSources {
+    fn check_size(&self) -> Result<(), String> {
+        const MAX_DESKTOP_DIFF_BYTES: usize = 32 * 1024 * 1024;
+        if self.left.len() > MAX_DESKTOP_DIFF_BYTES || self.right.len() > MAX_DESKTOP_DIFF_BYTES {
+            return Err("comparison requires UTF-8 documents of at most 32 MiB each".to_owned());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MergePayload {
-    revision: Revision,
-    text: String,
+struct DiffPayload {
+    report: XmlDiffReport,
+    highlights: DiffHighlights,
+    line_pairs: Vec<[usize; 2]>,
 }
 
 #[derive(Debug, Serialize)]
@@ -325,8 +334,25 @@ fn new_document(state: State<'_, AppState>) -> Result<DocumentPayload, String> {
 }
 
 #[tauri::command]
-fn open_document(path: String, state: State<'_, AppState>) -> Result<DocumentPayload, String> {
+fn open_document(
+    path: String,
+    known_ids: Option<Vec<u64>>,
+    state: State<'_, AppState>,
+) -> Result<DocumentPayload, String> {
     let canonical = normalized_path(Path::new(&path))?;
+    if let Some(known_ids) = known_ids {
+        let documents = state
+            .documents
+            .lock()
+            .map_err(|_| "document store is unavailable".to_owned())?;
+        for id in known_ids {
+            if let Some(document) = documents.get(&id) {
+                if document.path() == Some(&canonical) {
+                    return Ok(document_payload(id, document));
+                }
+            }
+        }
+    }
     let metadata =
         fs::metadata(&canonical).map_err(|error| format!("cannot inspect file: {error}"))?;
     if !metadata.is_file() {
@@ -1426,166 +1452,59 @@ async fn evaluate_xquery_inner(
 #[tauri::command]
 async fn compare_document(
     id: u64,
-    other_path: String,
+    sources: DiffSources,
     ignore_whitespace_only_text: bool,
-    state: State<'_, AppState>,
 ) -> Result<DiffPayload, String> {
-    let result = compare_document_inner(id, &other_path, ignore_whitespace_only_text, &state).await;
-    let revision = result.as_ref().ok().map(|payload| payload.revision);
+    sources.check_size()?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let (report, line_pairs) = xml_diff::compare_aligned(
+            &sources.left,
+            &sources.right,
+            XmlDiffOptions {
+                ignore_whitespace_only_text,
+            },
+        )?;
+        let highlights = xml_diff::highlights(&sources.left, &sources.right, &report);
+        Ok::<_, xml_diff::XmlDiffError>(DiffPayload {
+            report,
+            highlights,
+            line_pairs,
+        })
+    })
+    .await
+    .map_err(|error| format!("diff worker failed: {error}"))?;
     audit::event(
         "diff.compare",
         if result.is_ok() { "success" } else { "failure" },
         "document",
         id,
-        revision,
+        None,
         Some("xml-aware"),
     );
-    result
-}
-
-async fn compare_document_inner(
-    id: u64,
-    other_path: &str,
-    ignore_whitespace_only_text: bool,
-    state: &State<'_, AppState>,
-) -> Result<DiffPayload, String> {
-    let snapshot = {
-        let documents = state
-            .documents
-            .lock()
-            .map_err(|_| "document store is unavailable".to_owned())?;
-        documents
-            .get(&id)
-            .ok_or_else(|| "document is not open".to_owned())?
-            .snapshot()
-    };
-    let other_path = normalized_path(Path::new(other_path))?;
-    let metadata = fs::metadata(&other_path)
-        .map_err(|error| format!("cannot inspect comparison file: {error}"))?;
-    const MAX_DESKTOP_DIFF_BYTES: u64 = 32 * 1024 * 1024;
-    if !metadata.is_file() || metadata.len() > MAX_DESKTOP_DIFF_BYTES {
-        return Err("comparison file must be a regular UTF-8 file of at most 32 MiB".to_owned());
-    }
-    let other_text = fs::read_to_string(&other_path)
-        .map_err(|error| format!("cannot read comparison file as UTF-8: {error}"))?;
-    let left = snapshot.text();
-    let right = other_text.clone();
-    let report = tauri::async_runtime::spawn_blocking(move || {
-        xml_diff::compare(
-            &left,
-            &right,
-            XmlDiffOptions {
-                ignore_whitespace_only_text,
-            },
-        )
-    })
-    .await
-    .map_err(|error| format!("diff worker failed: {error}"))?
-    .map_err(|error| error.to_string())?;
-    {
-        let documents = state
-            .documents
-            .lock()
-            .map_err(|_| "document store is unavailable".to_owned())?;
-        let current = documents
-            .get(&id)
-            .ok_or_else(|| "document is not open".to_owned())?;
-        if current.revision() != snapshot.revision() {
-            return Err("document changed while comparison was running".to_owned());
-        }
-    }
-    Ok(DiffPayload {
-        revision: snapshot.revision(),
-        other_name: display_name(Some(&other_path)),
-        other_text,
-        report,
-    })
+    result.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 async fn merge_diff_hunk(
     id: u64,
-    other_path: String,
-    ignore_whitespace_only_text: bool,
-    hunk_index: usize,
-    state: State<'_, AppState>,
-) -> Result<MergePayload, String> {
-    let result = merge_diff_hunk_inner(
-        id,
-        &other_path,
-        ignore_whitespace_only_text,
-        hunk_index,
-        &state,
-    )
-    .await;
-    let revision = result.as_ref().ok().map(|payload| payload.revision);
+    sources: DiffSources,
+    hunk: XmlDiffHunk,
+) -> Result<String, String> {
+    sources.check_size()?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        xml_diff::apply_hunk(&sources.left, &sources.right, &hunk)
+    })
+    .await
+    .map_err(|error| format!("merge worker failed: {error}"))?;
     audit::event(
         "diff.merge_hunk",
         if result.is_ok() { "success" } else { "failure" },
         "document",
         id,
-        revision,
+        None,
         Some("xml-aware"),
     );
-    result
-}
-
-async fn merge_diff_hunk_inner(
-    id: u64,
-    other_path: &str,
-    ignore_whitespace_only_text: bool,
-    hunk_index: usize,
-    state: &State<'_, AppState>,
-) -> Result<MergePayload, String> {
-    let snapshot = {
-        let documents = state
-            .documents
-            .lock()
-            .map_err(|_| "document store is unavailable".to_owned())?;
-        documents
-            .get(&id)
-            .ok_or_else(|| "document is not open".to_owned())?
-            .snapshot()
-    };
-    let other_path = normalized_path(Path::new(other_path))?;
-    let metadata = fs::metadata(&other_path)
-        .map_err(|error| format!("cannot inspect merge source: {error}"))?;
-    const MAX_DESKTOP_MERGE_BYTES: u64 = 32 * 1024 * 1024;
-    if !metadata.is_file() || metadata.len() > MAX_DESKTOP_MERGE_BYTES {
-        return Err("merge source must be a regular UTF-8 file of at most 32 MiB".to_owned());
-    }
-    let right = fs::read_to_string(other_path)
-        .map_err(|error| format!("cannot read merge source as UTF-8: {error}"))?;
-    let left = snapshot.text();
-    let text = tauri::async_runtime::spawn_blocking(move || {
-        xml_diff::merge_hunk(
-            &left,
-            &right,
-            XmlDiffOptions {
-                ignore_whitespace_only_text,
-            },
-            hunk_index,
-        )
-    })
-    .await
-    .map_err(|error| format!("merge worker failed: {error}"))?
-    .map_err(|error| error.to_string())?;
-    {
-        let documents = state
-            .documents
-            .lock()
-            .map_err(|_| "document store is unavailable".to_owned())?;
-        let current = documents
-            .get(&id)
-            .ok_or_else(|| "document is not open".to_owned())?;
-        if current.revision() != snapshot.revision() {
-            return Err("document changed while the merge was being validated".to_owned());
-        }
-    }
-    Ok(MergePayload {
-        revision: snapshot.revision(),
-        text,
-    })
+    result.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -2827,6 +2746,7 @@ fn format_document(
 fn save_document(
     id: u64,
     path: String,
+    comparison_other_id: Option<u64>,
     state: State<'_, AppState>,
 ) -> Result<DocumentPayload, String> {
     let requested = PathBuf::from(path);
@@ -2843,6 +2763,17 @@ fn save_document(
         .documents
         .lock()
         .map_err(|_| "document store is unavailable".to_owned())?;
+    if let Some(other_id) = comparison_other_id {
+        let other_path = documents.get(&other_id).and_then(XmlDocument::path);
+        if other_path.is_some_and(|other| {
+            other == &target
+                || target
+                    .canonicalize()
+                    .is_ok_and(|canonical| &canonical == other)
+        }) {
+            return Err("the save path belongs to the other comparison document".to_owned());
+        }
+    }
     let document = documents
         .get_mut(&id)
         .ok_or_else(|| "document is not open".to_owned())?;
@@ -2960,6 +2891,7 @@ pub fn run() {
     let application = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .setup(startup_window::show_main_window)
         .invoke_handler(tauri::generate_handler![
             new_document,
             open_document,

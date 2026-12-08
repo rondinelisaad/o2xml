@@ -5,7 +5,7 @@ import test from "node:test";
 import { xml } from "@codemirror/lang-xml";
 import { EditorState } from "@codemirror/state";
 
-import { linkedClosingTagChange } from "../src/editor-behavior.ts";
+import { elementSelectionAt, linkedClosingTagChange } from "../src/editor-behavior.ts";
 import {
   attributeApplication,
   attributeTextContext,
@@ -20,6 +20,42 @@ function rename(source: string, from: number, to: number, insert: string): strin
   const linked = linkedClosingTagChange(start, transaction.state, transaction.changes);
   return linked ? transaction.state.update({ changes: linked }).state.doc.toString() : transaction.state.doc.toString();
 }
+
+test("selects a nested element including its opening and closing tags", () => {
+  const element = '<sec id="inside">Acentuação 📖<sec>Filho</sec></sec>';
+  const source = '<sec id="outer">\n' + element + '<sec>Vizinho</sec>\n</sec>';
+  const state = EditorState.create({ doc: source, extensions: [xml()] });
+  const from = source.indexOf(element);
+  const to = from + element.length;
+  const opening = elementSelectionAt(state, from + 2, 1);
+  assert.equal(opening?.main.from, from);
+  assert.equal(opening?.main.to, to);
+  assert.equal(opening?.main.head, from);
+  const closing = elementSelectionAt(state, to, -1);
+  assert.equal(closing?.main.from, from);
+  assert.equal(closing?.main.to, to);
+  assert.equal(closing?.main.head, to);
+});
+
+test("distinguishes a self-closing element from text and attribute values", () => {
+  const source = '<article>Palavra<graphic href="imagem.png"/><![CDATA[<title>]]></article>';
+  const state = EditorState.create({ doc: source, extensions: [xml()] });
+  const from = source.indexOf("<graphic");
+  const to = source.indexOf("/>") + 2;
+  const selection = elementSelectionAt(state, from, 1);
+  assert.equal(selection?.main.from, from);
+  assert.equal(selection?.main.to, to);
+  assert.equal(elementSelectionAt(state, source.indexOf("imagem"), 1), null);
+  assert.equal(elementSelectionAt(state, source.indexOf("Palavra") + 2, -1), null);
+  assert.equal(elementSelectionAt(state, source.indexOf("<title>") + 2, 1), null);
+});
+
+test("avoids structural selection for an incomplete or mismatched tag", () => {
+  const invalid = (doc: string) => EditorState.create({ doc, extensions: [xml()] });
+  assert.equal(elementSelectionAt(invalid("<a>texto"), 1, 1), null);
+  assert.equal(elementSelectionAt(invalid("<a>texto</a"), 1, 1), null);
+  assert.equal(elementSelectionAt(invalid("<a></b></a>"), 5, 1), null);
+});
 
 test("renames the matching closing tag with the opening tag", () => {
   assert.equal(rename("<title>Example</title>", 1, 6, "article-title"), "<article-title>Example</article-title>");

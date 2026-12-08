@@ -115,11 +115,6 @@ export interface XmlDiffHunk {
   rightTokens: number;
 }
 
-export interface MergePayload {
-  revision: number;
-  text: string;
-}
-
 export interface XmlDiffReport {
   semanticEqual: boolean;
   exactEqual: boolean;
@@ -128,10 +123,14 @@ export interface XmlDiffReport {
 }
 
 export interface DiffPayload {
-  revision: number;
-  otherName: string;
-  otherText: string;
   report: XmlDiffReport;
+  highlights: { left: DiffByteRange[]; right: DiffByteRange[] };
+  linePairs: [number, number][];
+}
+
+export interface DiffByteRange {
+  start: number;
+  end: number;
 }
 
 export interface XmlGridRow {

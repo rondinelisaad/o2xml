@@ -15,6 +15,7 @@ phase gate. CI will add `cargo audit`, `cargo deny`, npm audit, and license chec
 | `regex` 1 | EXSLT `regexp:test` compatibility for the bundled SPS Schematron rules | MIT OR Apache-2.0 | Mature Rust implementation; patterns come only from the bundled, reviewed Packtools stylesheets and execute inside the isolated helper |
 | `reqwest` 0.13.5 + Rustls | Opt-in pinned HTTPS resource retrieval | MIT OR Apache-2.0 | Redirects/proxies disabled; per-hop DNS results are policy-checked and pinned; certificate and hostname verification remain enabled |
 | `ropey` | Large editable UTF-8 text | MIT | Logarithmic edits/queries and cheap thread-safe snapshots |
+| `similar` 3.2.1 | Bounded Myers diff of XML tokens and changed characters | Apache-2.0 | Maintained pure Rust library; only its standard-library feature is enabled and no additional runtime dependency is selected |
 | `serde`, `serde_json` | IPC/project data | MIT OR Apache-2.0 | Ubiquitous typed serialization; input limits still required |
 | `sha2` 0.11.1 | SHA-256 plugin entrypoint integrity | MIT OR Apache-2.0 | Maintained RustCrypto implementation; integrity only, never password hashing |
 | `toml` | Project manifest | MIT OR Apache-2.0 | Human-editable `project.toml` |
@@ -36,8 +37,9 @@ phase gate. CI will add `cargo audit`, `cargo deny`, npm audit, and license chec
 Its Saxon adapter requires an explicit user-installed HE JAR.
 
 `xml-diff` reuses `quick-xml`, `serde`, `thiserror`, and the existing document,
-domain, and syntax crates. It adds no third-party dependency or native engine;
-the syntax crate performs the full post-merge well-formedness gate.
+domain, and syntax crates. It uses `similar` for sequence alignment and inline
+highlights, with a time budget and input limits. The syntax crate performs the
+full post-merge well-formedness gate.
 
 `xml-grid` reuses `quick-xml`, `serde`, `thiserror`, and the existing document,
 domain, and syntax crates for a bounded projection and full-document
