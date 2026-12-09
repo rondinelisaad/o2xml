@@ -172,10 +172,18 @@ Windows, macOS Apple Silicon, and macOS Intel. See
 [docs/release.md](docs/release.md) for local packaging, CI operation, signing,
 smoke tests, and publication requirements.
 
-The Portuguese user guide [Manual de validação de XML no SciXML
-0.3.2](docs/manual-validacao-xml-v0.3.2.md) explains the validation workflow,
-diagnostic navigation, and the distinction between well-formed XML, JATS, and
-SPS, using a real JATS 1.1 article as an example.
+## User guides
+
+The SciXML 0.4.12 guides cover Windows installation, the portable edition,
+XML/JATS/SPS validation, side-by-side comparison, detached tabs, and the SciELO
+preview.
+
+- [Português (Brasil)](docs/manual-scixml-pt-br.md)
+- [Español](docs/manual-scixml-es.md)
+- [English](docs/manual-scixml-en.md)
+
+The [historical O2XML 0.3.2 validation guide](docs/manual-validacao-xml-v0.3.2.md)
+walks through a JATS 1.1 article in Portuguese.
 
 ## Repository layout
 

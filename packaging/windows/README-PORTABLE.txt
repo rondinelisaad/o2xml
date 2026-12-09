@@ -1,34 +1,59 @@
-SCIXML PARA WINDOWS — VERSÃO PORTÁTIL
-====================================
+SciXML para Windows | SciXML for Windows
+=======================================
 
-1. Extraia todo o conteúdo do arquivo ZIP para uma pasta local.
-2. Mantenha SciXML.exe, xml-libxml2-helper.exe,
-   scixml-packtools-validator.exe e a pasta resources juntos.
-3. Execute SciXML.exe. Não é necessário instalar nem usar privilégios de
-   administrador.
+PORTUGUÊS (BRASIL)
 
-Requisitos
-----------
+1. No Explorador de Arquivos, clique com o botão direito no ZIP e escolha
+   Extrair Tudo. Selecione uma pasta em que você possa gravar arquivos.
+2. Na pasta extraída, abra SciXML.exe. Mantenha os dois executáveis auxiliares
+   e a pasta resources ao lado dele.
+3. Com o Microsoft Edge WebView2 Runtime instalado, essa edição funciona sem
+   instalar o SciXML no Windows. Para atualizar, feche o aplicativo, extraia
+   o novo ZIP em outra pasta e execute o SciXML.exe dessa pasta.
+4. Para conferir o download, compare o SHA-256 do ZIP com o código no início
+   do arquivo .sha256 publicado junto com ele.
 
-- Windows 10 ou Windows 11 de 64 bits.
-- Microsoft Edge WebView2 Runtime instalado. Ele já acompanha a maioria das
-  instalações atualizadas do Windows 10 e 11.
+ESPAÑOL
 
-Segurança e integridade
------------------------
+1. En el Explorador de archivos, haz clic con el botón derecho en el ZIP y
+   elige Extraer todo. Selecciona una carpeta en la que puedas guardar archivos.
+2. Abre SciXML.exe en la carpeta extraída. Mantén los dos ejecutables
+   auxiliares y la carpeta resources junto a él.
+3. Con Microsoft Edge WebView2 Runtime instalado, esta edición funciona sin
+   instalar SciXML en Windows. Para actualizar, cierra la aplicación, extrae
+   el nuevo ZIP en otra carpeta y ejecuta SciXML.exe desde allí.
+4. Para verificar la descarga, compara el SHA-256 del ZIP con el código que
+   figura al inicio del archivo .sha256 publicado junto al ZIP.
 
-- Compare o SHA-256 do ZIP com o arquivo .sha256 publicado na mesma release.
-- O pacote não deve ser executado diretamente de dentro do ZIP.
-- Builds ainda não assinados podem exibir um aviso do Microsoft Defender
-  SmartScreen. A assinatura Authenticode será necessária para distribuição
-  pública sem esse aviso de editor desconhecido.
-- Não remova o helper XML: validação DTD/XSD/RELAX NG, XPath e transformações
-  dependem dele.
-- Não remova o helper Packtools: as validações SPS 1.10 dependem dele. O helper
-  contém o Packtools 4.18.3 e não exige Python instalado no computador.
+ENGLISH
 
-Licença
--------
+1. In File Explorer, right-click the ZIP and choose Extract All. Select a
+   folder you can write to.
+2. Open SciXML.exe in the extracted folder. Keep both helper executables and
+   the resources folder next to it.
+3. With the Microsoft Edge WebView2 Runtime present, you can run this edition
+   without installing SciXML in Windows. To update, close the app, extract
+   the new ZIP to a separate folder, and run SciXML.exe from there.
+4. To verify the download, compare the ZIP's SHA-256 hash with the code at the
+   start of the .sha256 file published next to the ZIP.
 
-O SciXML é disponibilizado sob licença MIT ou Apache-2.0, à escolha do usuário.
-Consulte LICENSE-MIT, LICENSE-APACHE e DEPENDENCIES.md incluídos neste pacote.
+Componentes | Componentes | Components
+--------------------------------------
+
+- Windows 10 / 11 (x64)
+- Microsoft Edge WebView2 Runtime
+  https://developer.microsoft.com/microsoft-edge/webview2/#download-section
+- SciXML.exe
+- xml-libxml2-helper.exe
+- scixml-packtools-validator.exe
+- resources/
+
+Manuais | Manuales | User guides
+--------------------------------
+
+https://github.com/rondinelisaad/o2xml#user-guides
+
+Licenças | Licencias | Licenses
+-------------------------------
+
+MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE, DEPENDENCIES.md)
