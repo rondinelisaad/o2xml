@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { EditorState } from "@codemirror/state";
 
 import {
+  editorPhrases,
   getLocale,
   initializeLocale,
   isLocale,
+  localeNames,
   persistLocale,
+  supportedLocales,
   t,
 } from "../src/i18n.ts";
 
@@ -20,14 +24,31 @@ test("restores and persists a supported locale", () => {
   assert.equal(t("menu.open"), "Open…");
 
   let saved = "";
-  persistLocale("pt-BR", { setItem: (_key, value) => { saved = value; } });
-  assert.equal(saved, "pt-BR");
-  assert.equal(getLocale(), "pt-BR");
+  persistLocale("es", { setItem: (key, value) => {
+    assert.equal(key, "scixml.locale");
+    saved = value;
+  } });
+  assert.equal(getLocale(), "es");
+  assert.equal(initializeLocale({ getItem: () => saved }), "es");
+  assert.equal(t("menu.save"), "Guardar");
+  assert.equal(t("validation.group.warning", { count: 3 }), "Advertencias (3)");
+  assert.equal(t("validation.goToDiagnostic", { line: 42, column: 5 }), "Ir a la línea 42, columna 5");
+});
+
+test("offers each language by its native name and translates editor search", () => {
+  assert.deepEqual(supportedLocales.map((locale) => localeNames[locale]), [
+    "Português (Brasil)", "Español", "English",
+  ]);
+  const replaceLabels = supportedLocales.map((locale) => EditorState.create({
+    extensions: [EditorState.phrases.of(editorPhrases[locale])],
+  }).phrase("replace all"));
+  assert.deepEqual(replaceLabels, ["substituir tudo", "reemplazar todo", "replace all"]);
 });
 
 test("rejects unsupported stored values and tolerates unavailable storage", () => {
-  assert.equal(isLocale("es"), false);
-  assert.equal(initializeLocale({ getItem: () => "es" }), "pt-BR");
+  assert.equal(isLocale("es"), true);
+  assert.equal(isLocale("fr"), false);
+  assert.equal(initializeLocale({ getItem: () => "fr" }), "pt-BR");
   assert.doesNotThrow(() => persistLocale("en", {
     setItem: () => { throw new Error("storage unavailable"); },
   }));

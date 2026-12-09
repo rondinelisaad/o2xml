@@ -40,10 +40,13 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 
 import { approveApplicationClose, type ApplicationCloseDecision } from "./application-close";
 import {
+  editorPhrases,
   getLocale,
   initializeLocale,
   isLocale,
+  localeNames,
   persistLocale,
+  supportedLocales,
   t,
   type MessageKey,
 } from "./i18n";
@@ -149,8 +152,7 @@ app.innerHTML = `
       <span class="spacer"></span>
       <label class="language-control"><span>${t("language.label")}</span>
         <select id="language" aria-label="${t("language.label")}">
-          <option value="pt-BR">${t("language.portuguese")}</option>
-          <option value="en">${t("language.english")}</option>
+          ${supportedLocales.map((locale) => `<option value="${locale}" lang="${locale}">${localeNames[locale]}</option>`).join("")}
         </select>
       </label>
       <button data-action="theme" aria-label="${t("menu.toggleTheme")}">${t("menu.theme")}</button>
@@ -408,6 +410,7 @@ function requiredElement<T extends Element>(selector: string): T {
 
 function baseExtensions(): Extension[] {
   return [
+    EditorState.phrases.of(editorPhrases[getLocale()]),
     lineNumbers(),
     highlightActiveLineGutter(),
     highlightActiveLine(),
@@ -469,6 +472,7 @@ function baseExtensions(): Extension[] {
 
 function readOnlyExtensions(): Extension[] {
   return [
+    EditorState.phrases.of(editorPhrases[getLocale()]),
     lineNumbers(),
     foldGutter(),
     xml(),
@@ -729,7 +733,7 @@ async function schemaCompletionSource(
         options: result.attributes.map((attribute) => ({
           label: attribute.name,
           type: "property",
-          detail: attribute.required ? "required" : attribute.fixed ? "fixed" : undefined,
+          detail: attribute.required ? t("completion.required") : attribute.fixed ? t("completion.fixed") : undefined,
           apply: (view, _completion, from, to) => {
             const application = attributeApplication(attribute.name, attribute.defaultValue);
             const selectionFrom = from + application.valueFromOffset;
@@ -796,7 +800,7 @@ async function schemaCompletionSource(
         options: result.attributes.map((attribute) => ({
           label: attribute.name,
           type: "property",
-          detail: attribute.required ? "required" : attribute.fixed ? "fixed" : undefined,
+          detail: attribute.required ? t("completion.required") : attribute.fixed ? t("completion.fixed") : undefined,
           apply: (view, _completion, from, to) => {
             const application = attributeApplication(attribute.name, attribute.defaultValue);
             const selectionFrom = from + application.valueFromOffset;
@@ -1221,7 +1225,7 @@ async function synchronize(document: OpenDocument): Promise<boolean> {
 async function analyze(document: OpenDocument): Promise<void> {
   setStatus(t("validation.validating"));
   try {
-    const result = await invoke<AnalysisPayload>("analyze_document", { id: document.id });
+    const result = await invoke<AnalysisPayload>("analyze_document", { id: document.id, locale: getLocale() });
     if (document.id !== activeId || result.revision !== document.revision) return;
     const firstProblemBySource = renderProblems(
       result.diagnostics,
@@ -2507,7 +2511,7 @@ async function saveFile(): Promise<void> {
 }
 
 async function openProject(): Promise<void> {
-  const selected = await open({ multiple: false, filters: [{ name: "SciXML project", extensions: ["toml"] }] });
+  const selected = await open({ multiple: false, filters: [{ name: t("dialog.projectFiles"), extensions: ["toml"] }] });
   if (!selected) return;
   try {
     const project = await invoke<ProjectPayload>("open_project", { path: selected });

@@ -555,6 +555,7 @@ fn update_document(
 #[tauri::command]
 async fn analyze_document(
     id: u64,
+    locale: Option<String>,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AnalysisPayload, String> {
@@ -646,8 +647,14 @@ async fn analyze_document(
                 }
                 document.snapshot().text()
             };
+            let packtools_locale = match locale.as_deref() {
+                Some("es") => "es",
+                Some("en") => "en",
+                _ => "pt_BR",
+            };
             analysis.framework_stages =
-                validate_builtin_jats(&app, &text, revision, file.as_deref()).await?;
+                validate_builtin_jats(&app, &text, revision, file.as_deref(), packtools_locale)
+                    .await?;
             analysis.diagnostics.extend(
                 analysis
                     .framework_stages
@@ -677,6 +684,7 @@ async fn validate_builtin_jats(
     source: &str,
     revision: Revision,
     file: Option<&str>,
+    packtools_locale: &str,
 ) -> Result<Vec<FrameworkStagePayload>, String> {
     let Some(document_type) =
         xml_syntax::document_type(source).map_err(|error| error.to_string())?
@@ -693,7 +701,10 @@ async fn validate_builtin_jats(
     let mut stages =
         vec![validate_bundled_jats_grammar(bundled, &catalog_path, source, revision, file).await?];
     if let Some(sps_version) = detected_sps_version(source)? {
-        stages.push(validate_builtin_sps(app, source, revision, file, sps_version).await?);
+        stages.push(
+            validate_builtin_sps(app, source, revision, file, sps_version, packtools_locale)
+                .await?,
+        );
     }
     Ok(stages)
 }
@@ -805,9 +816,10 @@ async fn validate_builtin_sps(
     revision: Revision,
     file: Option<&str>,
     version: &'static str,
+    packtools_locale: &str,
 ) -> Result<FrameworkStagePayload, String> {
     if version == "1.10" {
-        return Ok(validate_packtools_sps_1_10(source, revision, file).await);
+        return Ok(validate_packtools_sps_1_10(source, revision, file, packtools_locale).await);
     }
     let catalog_path = bundled_resource(app, "resources/sps/catalog.xml")?;
     let root = catalog_path
@@ -867,13 +879,14 @@ async fn validate_packtools_sps_1_10(
     source: &str,
     revision: Revision,
     file: Option<&str>,
+    locale: &str,
 ) -> FrameworkStagePayload {
     let label = "SPS 1.10".to_owned();
     let result = async {
         let engine = PacktoolsProcessEngine::new(packtools_helper_path()?)
             .map_err(|error| error.to_string())?;
         engine
-            .validate(source, revision, file, "pt_BR")
+            .validate(source, revision, file, locale)
             .await
             .map_err(|error| error.to_string())
     }
