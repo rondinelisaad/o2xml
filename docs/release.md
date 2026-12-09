@@ -116,7 +116,7 @@ Test on a clean supported machine or VM for each produced architecture:
 - confirm the packaged libxml2 helper executes without an external package
   manager or developer toolchain;
 - verify the JATS Inspector, Problems panel, XPath panel, and project reload;
-- verify Portuguese (Brazil) and English UI selection;
+- verify Portuguese (Brazil), Spanish, and English in the language selector;
 - check that local/remote resource policy remains deny-by-default; and
 - inspect the artifact and application logs for credentials or document content.
 

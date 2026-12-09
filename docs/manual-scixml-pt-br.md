@@ -1,4 +1,4 @@
-# Manual do SciXML 0.4.12
+# Manual do SciXML 0.4.13
 
 Português (Brasil) · [Español](manual-scixml-es.md) · [English](manual-scixml-en.md)
 
@@ -8,11 +8,11 @@ Os pacotes abaixo são para Windows 10 ou 11 em computadores x64. Se tiver dúvi
 
 | Como quer usar o SciXML? | Arquivo |
 | --- | --- |
-| Instalar com o assistente | [SciXML_0.4.12_x64-setup.exe][setup] |
-| Instalar pelo Windows Installer, conforme orientação da sua TI | [SciXML_0.4.12_x64_en-US.msi][msi] |
-| Executar de uma pasta, sem instalar o SciXML | [SciXML-0.4.12-windows-x64-portable.zip][portable] |
+| Instalar com o assistente | [SciXML_0.4.13_x64-setup.exe][setup] |
+| Instalar pelo Windows Installer, conforme orientação da sua TI | [SciXML_0.4.13_x64_en-US.msi][msi] |
+| Executar de uma pasta, sem instalar o SciXML | [SciXML-0.4.13-windows-x64-portable.zip][portable] |
 
-Os arquivos ficam na seção **Assets** da [release SciXML 0.4.12][release].
+Os arquivos ficam na seção **Assets** da [release SciXML 0.4.13][release].
 
 ## Instalar no Windows
 
@@ -36,7 +36,7 @@ Para atualizar a edição portátil, feche o SciXML, extraia o novo ZIP em outra
 Baixe também o [arquivo SHA-256][checksum]. Abra o PowerShell na pasta que contém o ZIP e execute o comando abaixo. [Referência do Get-FileHash][filehash]
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.12-windows-x64-portable.zip').Hash
+(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.13-windows-x64-portable.zip').Hash
 ```
 
 Compare o resultado com o código no início do arquivo `.sha256`. Maiúsculas e minúsculas são equivalentes. Se os códigos forem diferentes, baixe novamente o ZIP da [release oficial][release] antes de executá-lo.
@@ -81,11 +81,11 @@ Boa formação, conformidade com a DTD JATS e regras de publicação SPS são ve
 
 Com um artigo JATS aberto, clique em **Modo Autor → Prévia SciELO**. Para carregar figuras locais, mantenha os arquivos de imagem junto ao XML, nos caminhos relativos que o artigo referencia. A prévia pode exibir arquivos locais `.tif` e `.tiff` convertendo-os em PNG para exibição. Confira o contador de imagens carregadas e ignoradas na barra da prévia. Para voltar ao código, clique em **Código XML**.
 
-[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.12
-[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML_0.4.12_x64-setup.exe
-[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML_0.4.12_x64_en-US.msi
-[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML-0.4.12-windows-x64-portable.zip
-[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML-0.4.12-windows-x64-portable.zip.sha256
+[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.13
+[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML_0.4.13_x64-setup.exe
+[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML_0.4.13_x64_en-US.msi
+[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML-0.4.13-windows-x64-portable.zip
+[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML-0.4.13-windows-x64-portable.zip.sha256
 [unzip]: https://support.microsoft.com/pt-br/windows/experience/storage-filemanagement/zip-and-unzip-files
 [webview]: https://developer.microsoft.com/microsoft-edge/webview2/#download-section
 [smartscreen]: https://support.microsoft.com/pt-br/windows/security/threat-malware-protection/protect-your-pc-from-unwanted-software

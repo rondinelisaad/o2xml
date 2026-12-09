@@ -1,7 +1,7 @@
 # Manual de validação de XML no O2XML 0.3.2
 
 > Este manual descreve a versão histórica 0.3.2, publicada como O2XML.
-> Consulte os manuais do SciXML 0.4.12 para instalação no Windows, edição
+> Consulte os manuais do SciXML 0.4.13 para instalação no Windows, edição
 > portátil e validação JATS/SPS.
 > [Português (Brasil)](manual-scixml-pt-br.md) ·
 > [Español](manual-scixml-es.md) · [English](manual-scixml-en.md)

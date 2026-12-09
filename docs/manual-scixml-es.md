@@ -1,8 +1,8 @@
-# Manual de SciXML 0.4.12
+# Manual de SciXML 0.4.13
 
 [Português (Brasil)](manual-scixml-pt-br.md) · Español · [English](manual-scixml-en.md)
 
-La interfaz de SciXML 0.4.12 está disponible en portugués de Brasil y en inglés. Este manual usa los nombres de los controles en inglés. Para que coincidan con los que ves en pantalla, selecciona **English** en el selector de idioma de la barra superior.
+La interfaz de SciXML está disponible en portugués de Brasil, español e inglés. Para usar los nombres de los controles de este manual, selecciona **Español** en el selector **Idioma** de la barra superior.
 
 ## Elegir el paquete para Windows
 
@@ -10,11 +10,11 @@ Los paquetes de esta tabla son para Windows 10 u 11 en equipos x64. Si tienes du
 
 | ¿Cómo quieres usar SciXML? | Archivo |
 | --- | --- |
-| Instalar con el asistente | [SciXML_0.4.12_x64-setup.exe][setup] |
-| Instalar con Windows Installer, según las indicaciones de tu equipo de TI | [SciXML_0.4.12_x64_en-US.msi][msi] |
-| Ejecutar desde una carpeta, sin instalar SciXML | [SciXML-0.4.12-windows-x64-portable.zip][portable] |
+| Instalar con el asistente | [SciXML_0.4.13_x64-setup.exe][setup] |
+| Instalar con Windows Installer, según las indicaciones de tu equipo de TI | [SciXML_0.4.13_x64_en-US.msi][msi] |
+| Ejecutar desde una carpeta, sin instalar SciXML | [SciXML-0.4.13-windows-x64-portable.zip][portable] |
 
-Los archivos están en la sección **Assets** de la [versión SciXML 0.4.12][release].
+Los archivos están en la sección **Assets** de la [versión SciXML 0.4.13][release].
 
 ## Instalar en Windows
 
@@ -38,56 +38,56 @@ Para actualizar la edición portátil, cierra SciXML, extrae el nuevo ZIP en otr
 Descarga también el [archivo SHA-256][checksum]. Abre PowerShell en la carpeta que contiene el ZIP y ejecuta el siguiente comando. [Referencia de Get-FileHash][filehash]
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.12-windows-x64-portable.zip').Hash
+(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.13-windows-x64-portable.zip').Hash
 ```
 
 Compara el resultado con el código que aparece al inicio del archivo `.sha256`. Las mayúsculas y minúsculas son equivalentes. Si los códigos son distintos, vuelve a descargar el ZIP de la [versión oficial][release] antes de ejecutarlo.
 
 ## Abrir y editar un XML
 
-- Usa **Open…** para seleccionar uno o varios XML, o arrastra los archivos del Explorador a la ventana. Usa **New** para crear un XML en blanco.
-- Usa **Indent XML** para volver a aplicar el formato a todo el documento. Usa **Save** o `Ctrl+S` en Windows para guardar los cambios.
+- Usa **Abrir…** para seleccionar uno o varios XML, o arrastra los archivos del Explorador a la ventana. Usa **Nuevo** para crear un XML en blanco.
+- Usa **Indentar XML** para volver a aplicar el formato a todo el documento. Usa **Guardar** o `Ctrl+S` en Windows para guardar los cambios.
 - Coloca el puntero sobre el editor, mantén pulsada la tecla `Ctrl` y gira la rueda del ratón para aumentar o reducir el tamaño del texto. Haz doble clic en el nombre de la etiqueta de apertura o de cierre para seleccionar el elemento completo, con ambas etiquetas y el contenido.
 - Al cambiar el nombre de una etiqueta de apertura que tiene su par, el editor también actualiza la etiqueta de cierre. Con una DTD o un esquema reconocido, pulsa `Ctrl+Espacio` dentro de la etiqueta para ver sugerencias de atributos o dentro de las comillas para ver los valores definidos por el esquema.
-- Haz clic en la **×** de la pestaña para cerrar un archivo. Si hay cambios, elige **Save**, **Don't save** o **Cancel**. Al cerrar la aplicación con cambios pendientes, el cuadro de diálogo ofrece **Save and close**, **Close without saving** o **Cancel**.
+- Haz clic en la **×** de la pestaña para cerrar un archivo. Si hay cambios, elige **Guardar**, **No guardar** o **Cancelar**. Al cerrar la aplicación con cambios pendientes, el cuadro de diálogo ofrece **Guardar y cerrar**, **Cerrar sin guardar** o **Cancelar**.
 
 ## Validar XML, JATS y SPS
 
-1. Abre el artículo y haz clic en **Validate**. Si hay un problema de sintaxis XML, haz clic en la fila correspondiente de **Problems**, corrige la sintaxis y vuelve a validar.
-2. Consulta las etapas en **Validation Framework**. SciXML reconoce el `DOCTYPE` de JATS Publishing y, dentro del elemento `<article>`, el atributo `specific-use` que indica el perfil SPS.
+1. Abre el artículo y haz clic en **Validar**. Si hay un problema de sintaxis XML, haz clic en la fila correspondiente de **Problemas**, corrige la sintaxis y vuelve a validar.
+2. Consulta las etapas en **Marco de validación**. SciXML reconoce el `DOCTYPE` de JATS Publishing y, dentro del elemento `<article>`, el atributo `specific-use` que indica el perfil SPS.
 
    | Perfil del artículo | DTD de referencia | Atributos del elemento `<article>` |
    | --- | --- | --- |
    | SPS 1.9 | JATS Publishing 1.1 | `dtd-version="1.1" specific-use="sps-1.9"` |
    | SPS 1.10 | JATS Publishing 1.3 | `dtd-version="1.3" specific-use="sps-1.10"` |
 
-3. Revisa **Problems**. Los diagnósticos se agrupan en **Critical**, **Errors**, **Warnings** e **Information**, en ese orden, cuando hay resultados. La etiqueta indica el origen, como **JATS 1.1**, **JATS 1.3** o **SPS 1.10**. Haz clic en un mensaje para ir a la línea y la columna indicadas. Para abrir el primer diagnóstico de una etapa con problemas, pulsa esa etapa en **Validation Framework**.
-4. Después de las correcciones, guarda el XML y haz clic en **Validate** otra vez. Si una etapa figura como **unavailable** (no disponible), consulta su mensaje en **Problems** antes de dar el artículo por validado.
+3. Revisa **Problemas**. Los diagnósticos se agrupan en **Críticos**, **Errores**, **Advertencias** e **Información**, en ese orden, cuando hay resultados. La etiqueta indica el origen, como **JATS 1.1**, **JATS 1.3** o **SPS 1.10**. Haz clic en un mensaje para ir a la línea y la columna indicadas. Para abrir el primer diagnóstico de una etapa con problemas, pulsa esa etapa en **Marco de validación**.
+4. Después de las correcciones, guarda el XML y haz clic en **Validar** otra vez. Si una etapa figura como **no disponible**, consulta su mensaje en **Problemas** antes de dar el artículo por validado.
 
-La buena formación del XML, la conformidad con la DTD JATS y las reglas de publicación SPS se comprueban de forma independiente. Con un XML bien formado, la etapa SPS puede ejecutarse aunque la DTD JATS detecte errores. La aplicación puede reconocer los perfiles de la tabla sin abrir un proyecto. La validación de SPS 1.10 usa Packtools 4.18.3, incluido también en la edición portátil, y no requiere instalar Python. La etapa SPS 1.10 puede aprobarse con advertencias, que siguen visibles en **Problems**.
+La buena formación del XML, la conformidad con la DTD JATS y las reglas de publicación SPS se comprueban de forma independiente. Con un XML bien formado, la etapa SPS puede ejecutarse aunque la DTD JATS detecte errores. La aplicación puede reconocer los perfiles de la tabla sin abrir un proyecto. La validación de SPS 1.10 usa Packtools 4.18.3, incluido también en la edición portátil, y no requiere instalar Python. La etapa SPS 1.10 puede aprobarse con advertencias, que siguen visibles en **Problemas**.
 
 ## Comparar dos XML en SciXML
 
-1. Abre el primer XML, deja activa su pestaña y haz clic en **Compare…**. Selecciona el segundo XML para el panel derecho.
+1. Abre el primer XML, deja activa su pestaña y haz clic en **Comparar…**. Selecciona el segundo XML para el panel derecho.
 2. Desplázate por cualquiera de los paneles. El otro se desplaza a la posición correspondiente. Haz clic en una diferencia de la lista para ir al fragmento resaltado en ambos paneles.
-3. Edita el texto directamente en cualquiera de los dos lados. Para copiar una diferencia de derecha a izquierda, usa **Apply** junto a esa diferencia.
-4. Pulsa **Save** en el panel del documento que quieras guardar. Esta acción guarda solo ese XML. Si quieres guardar los dos, usa **Save** en cada panel.
+3. Edita el texto directamente en cualquiera de los dos lados. Para copiar una diferencia de derecha a izquierda, usa **Aplicar** junto a esa diferencia.
+4. Pulsa **Guardar** en el panel del documento que quieras guardar. Esta acción guarda solo ese XML. Si quieres guardar los dos, usa **Guardar** en cada panel.
 
 ## Mover una pestaña entre ventanas y monitores
 
-1. Con ambos documentos abiertos, arrastra una pestaña fuera de la ventana principal. También puedes hacer clic con el botón derecho en su nombre y elegir **Open in new window**.
+1. Con ambos documentos abiertos, arrastra una pestaña fuera de la ventana principal. También puedes hacer clic con el botón derecho en su nombre y elegir **Abrir en una ventana nueva**.
 2. Mueve la ventana separada al otro monitor o colócala al lado de la principal. Al iniciar SciXML, la ventana principal intenta ajustarse al área de trabajo del monitor donde está el puntero.
-3. Para reunir las pestañas, arrastra la pestaña de la ventana separada a la barra de pestañas principal o usa **Return to main window** en el menú de la pestaña. Se mantienen los cambios pendientes y la posición del cursor. Si era la última pestaña de la ventana separada, esa ventana se cierra.
+3. Para reunir las pestañas, arrastra la pestaña de la ventana separada a la barra de pestañas principal o usa **Volver a la ventana principal** en el menú de la pestaña. Se mantienen los cambios pendientes y la posición del cursor. Si era la última pestaña de la ventana separada, esa ventana se cierra.
 
 ## Consultar la vista previa de SciELO
 
-Con un artículo JATS abierto, haz clic en **Author Mode → SciELO preview**. Para cargar figuras locales, conserva los archivos de imagen junto al XML en las rutas relativas que indica el artículo. La vista previa puede mostrar archivos locales `.tif` y `.tiff` convirtiéndolos a PNG para su visualización. Consulta en la barra de vista previa cuántas imágenes se cargaron y cuántas se omitieron. Para volver al código, haz clic en **XML Source**.
+Con un artículo JATS abierto, haz clic en **Modo Autor → Vista previa SciELO**. Para cargar figuras locales, conserva los archivos de imagen junto al XML en las rutas relativas que indica el artículo. La vista previa puede mostrar archivos locales `.tif` y `.tiff` convirtiéndolos a PNG para su visualización. Consulta en la barra de vista previa cuántas imágenes se cargaron y cuántas se omitieron. Para volver al código, haz clic en **Código XML**.
 
-[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.12
-[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML_0.4.12_x64-setup.exe
-[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML_0.4.12_x64_en-US.msi
-[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML-0.4.12-windows-x64-portable.zip
-[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.12/SciXML-0.4.12-windows-x64-portable.zip.sha256
+[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.13
+[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML_0.4.13_x64-setup.exe
+[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML_0.4.13_x64_en-US.msi
+[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML-0.4.13-windows-x64-portable.zip
+[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.13/SciXML-0.4.13-windows-x64-portable.zip.sha256
 [unzip]: https://support.microsoft.com/es-es/windows/experience/storage-filemanagement/zip-and-unzip-files
 [webview]: https://developer.microsoft.com/microsoft-edge/webview2/#download-section
 [smartscreen]: https://support.microsoft.com/es-es/windows/security/threat-malware-protection/protect-your-pc-from-unwanted-software
