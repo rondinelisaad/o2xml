@@ -85,6 +85,23 @@ npm ci
 npm run tauri -- build --bundles app
 ```
 
+To reproduce the macOS release packages on a native Mac, build the app bundle
+without Tauri signing and run the packaging script from the repository root.
+
+```sh
+target=$(rustc --print host-tuple)
+cargo build --locked --release --package xml-libxml2-helper --target "$target"
+node app/scripts/stage-sidecar.mjs "$target"
+node app/scripts/stage-packtools-sidecar.mjs "$target"
+CI=true npm --prefix app run tauri -- build --target "$target" --bundles app --no-sign
+bash packaging/macos/package-release.sh "$target" /tmp/scixml-release
+```
+
+The script signs the app and both helpers ad hoc with Hardened Runtime. It
+applies the library validation entitlement to the Packtools helper because
+PyInstaller loads the Python libraries it extracts locally. It tests the
+signed helper before creating the DMG and the app archive.
+
 The staged executable below `app/src-tauri/binaries/` is generated output and
 must not be committed.
 

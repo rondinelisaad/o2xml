@@ -129,6 +129,7 @@ jobs:
             release_id=$(gh api --method PATCH \
               "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
               -f target_commitish="$GITHUB_SHA" \
+              -f tag_name="$tag" \
               -f name="$name" \
               -f body="$body" \
               -F draft=true \
@@ -165,11 +166,9 @@ jobs:
           - name: macOS Apple Silicon
             os: macos-15
             target: aarch64-apple-darwin
-            bundles: app,dmg
           - name: macOS Intel
             os: macos-15-intel
             target: x86_64-apple-darwin
-            bundles: app,dmg
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -308,10 +307,10 @@ jobs:
             --exact
 
       - name: Build installers and create draft release
+        if: runner.os != 'macOS'
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
         with:
           projectPath: app
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
@@ -321,6 +320,25 @@ jobs:
           args: >-
             --target ${{ matrix.target }}
             --bundles ${{ matrix.bundles }}
+
+      - name: Build and verify signed macOS packages
+        if: runner.os == 'macOS'
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          npm --prefix app run tauri -- build --target "$RUST_TARGET" --bundles app --no-sign
+          bash packaging/macos/package-release.sh "$RUST_TARGET" "$RUNNER_TEMP/scixml-release"
+
+      - name: Upload macOS packages to draft release
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+        shell: bash
+        run: |
+          gh release upload "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$RUNNER_TEMP"/scixml-release/*.dmg "$RUNNER_TEMP"/scixml-release/*.app.tar.gz
 
       - name: Create Windows portable archive
         if: runner.os == 'Windows'
@@ -468,6 +486,7 @@ jobs:
           done
           gh api --method PATCH \
             "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -f tag_name="$TAG_NAME" \
             -F draft=false \
             -F prerelease=false \
             --silent
