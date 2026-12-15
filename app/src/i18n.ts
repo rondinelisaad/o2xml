@@ -10,7 +10,6 @@ export const localeNames: Record<Locale, string> = {
 
 const ptBR = {
   "language.label": "Idioma",
-  "language.reloadWarning": "Há alterações não salvas. Trocar o idioma recarregará a aplicação. Deseja continuar?",
   "menu.new": "Novo",
   "menu.open": "Abrir…",
   "menu.save": "Salvar",
@@ -216,7 +215,6 @@ type Messages = Record<MessageKey, string>;
 
 const en: Messages = {
   "language.label": "Language",
-  "language.reloadWarning": "There are unsaved changes. Changing language reloads the application. Continue?",
   "menu.new": "New",
   "menu.open": "Open…",
   "menu.save": "Save",
@@ -419,7 +417,6 @@ const en: Messages = {
 
 const es: Messages = {
   "language.label": "Idioma",
-  "language.reloadWarning": "Hay cambios sin guardar. Al cambiar el idioma, se recargará la aplicación. ¿Quieres continuar?",
   "menu.new": "Nuevo",
   "menu.open": "Abrir…",
   "menu.save": "Guardar",
@@ -687,7 +684,7 @@ export const editorPhrases: Record<Locale, Record<string, string>> = {
   en: {},
 };
 
-const storageKey = "scixml.locale";
+export const localeStorageKey = "scixml.locale";
 let currentLocale: Locale = "pt-BR";
 
 export function isLocale(value: string | null): value is Locale {
@@ -696,7 +693,7 @@ export function isLocale(value: string | null): value is Locale {
 
 export function initializeLocale(storage: Pick<Storage, "getItem"> | null = null): Locale {
   try {
-    const stored = storage?.getItem(storageKey) ?? null;
+    const stored = storage?.getItem(localeStorageKey) ?? null;
     currentLocale = isLocale(stored) ? stored : "pt-BR";
   } catch {
     currentLocale = "pt-BR";
@@ -711,7 +708,7 @@ export function getLocale(): Locale {
 export function persistLocale(locale: Locale, storage: Pick<Storage, "setItem"> | null): void {
   currentLocale = locale;
   try {
-    storage?.setItem(storageKey, locale);
+    storage?.setItem(localeStorageKey, locale);
   } catch {
     // The selected language still applies to this session when storage is unavailable.
   }

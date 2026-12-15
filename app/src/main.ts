@@ -21,7 +21,14 @@ import {
 } from "@codemirror/language";
 import { xml } from "@codemirror/lang-xml";
 import { tags } from "@lezer/highlight";
-import { searchKeymap } from "@codemirror/search";
+import {
+  closeSearchPanel,
+  getSearchQuery,
+  openSearchPanel,
+  searchKeymap,
+  searchPanelOpen,
+  setSearchQuery,
+} from "@codemirror/search";
 import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
 import { oneDarkTheme } from "@codemirror/theme-one-dark";
 import {
@@ -45,11 +52,13 @@ import {
   initializeLocale,
   isLocale,
   localeNames,
+  localeStorageKey,
   persistLocale,
   supportedLocales,
   t,
   type MessageKey,
 } from "./i18n";
+import { mountLocalizedShell } from "./localized-shell";
 import { linkedClosingTagChange, selectXmlElementOnDoubleClick } from "./editor-behavior";
 import {
   attributeApplication,
@@ -132,171 +141,172 @@ if (!app) throw new Error("application root is missing");
 initializeLocale(window.localStorage);
 document.documentElement.lang = getLocale();
 
-app.innerHTML = `
+const refreshShellLocale = mountLocalizedShell(app, (label) => `
   <div class="shell">
     <header class="menubar">
       <div class="brand"><img src="/branding/scixml-icon.png" alt="" /><strong>SciXML</strong></div>
-      <button data-action="new">${t("menu.new")}</button>
-      <button data-action="open">${t("menu.open")}</button>
-      <button data-action="save">${t("menu.save")}</button>
-      <button data-action="project">${t("menu.project")}</button>
-      <button data-action="format" title="${t("menu.prettyPrintTitle")}">${t("menu.prettyPrint")}</button>
-      <button data-action="validate">${t("menu.validate")}</button>
-      <select id="transform-scenario" class="transform-select" aria-label="${t("transform.scenario")}" disabled>
-        <option>${t("transform.noScenarios")}</option>
+      <button data-action="new">${label("menu.new")}</button>
+      <button data-action="open">${label("menu.open")}</button>
+      <button data-action="save">${label("menu.save")}</button>
+      <button data-action="project">${label("menu.project")}</button>
+      <button data-action="format" title="${label("menu.prettyPrintTitle")}">${label("menu.prettyPrint")}</button>
+      <button data-action="validate">${label("menu.validate")}</button>
+      <select id="transform-scenario" class="transform-select" aria-label="${label("transform.scenario")}" disabled>
+        <option>${label("transform.noScenarios")}</option>
       </select>
-      <button data-action="transform" disabled>${t("menu.transform")}</button>
-      <button data-action="diff">${t("menu.compare")}</button>
-      <button data-action="author">${t("menu.authorMode")}</button>
+      <button data-action="transform" disabled>${label("menu.transform")}</button>
+      <button data-action="diff">${label("menu.compare")}</button>
+      <button data-action="author">${label("menu.authorMode")}</button>
       <button data-action="xpath">XPath</button>
       <span class="spacer"></span>
-      <label class="language-control"><span>${t("language.label")}</span>
-        <select id="language" aria-label="${t("language.label")}">
+      <label class="language-control"><span>${label("language.label")}</span>
+        <select id="language" aria-label="${label("language.label")}">
           ${supportedLocales.map((locale) => `<option value="${locale}" lang="${locale}">${localeNames[locale]}</option>`).join("")}
         </select>
       </label>
-      <button data-action="theme" aria-label="${t("menu.toggleTheme")}">${t("menu.theme")}</button>
+      <button data-action="theme" aria-label="${label("menu.toggleTheme")}">${label("menu.theme")}</button>
     </header>
     <main class="workspace">
       <aside class="sidebar">
         <section data-sidebar-panel="project">
-          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${t("sidebar.project")}"><span>${t("sidebar.project")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
-          <div id="project-title" class="muted">${t("sidebar.noProject")}</div>
+          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${label("sidebar.project")}"><span>${label("sidebar.project")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
+          <div id="project-title" class="muted">${label("sidebar.noProject")}</div>
           <div id="project-files" class="tree"></div>
         </section>
         <section class="outline-section" data-sidebar-panel="outline">
-          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${t("sidebar.outline")}"><span>${t("sidebar.outline")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
+          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${label("sidebar.outline")}"><span>${label("sidebar.outline")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
           <div id="outline" class="tree"></div>
         </section>
         <section class="outline-section" data-sidebar-panel="jats">
-          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${t("sidebar.jatsInspector")}"><span>${t("sidebar.jatsInspector")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
-          <div id="jats-inspector" class="tree"><div class="empty">${t("sidebar.notJats")}</div></div>
+          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${label("sidebar.jatsInspector")}"><span>${label("sidebar.jatsInspector")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
+          <div id="jats-inspector" class="tree"><div class="empty">${label("sidebar.notJats")}</div></div>
         </section>
         <section class="outline-section" data-sidebar-panel="framework">
-          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${t("sidebar.validationFramework")}"><span>${t("sidebar.validationFramework")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
-          <div id="framework-stages" class="tree"><div class="empty">${t("sidebar.noFramework")}</div></div>
+          <h2><button type="button" class="sidebar-panel-toggle" aria-expanded="true" data-panel-name="${label("sidebar.validationFramework")}"><span>${label("sidebar.validationFramework")}</span><span class="sidebar-panel-chevron" aria-hidden="true">▾</span></button></h2>
+          <div id="framework-stages" class="tree"><div class="empty">${label("sidebar.noFramework")}</div></div>
         </section>
       </aside>
-      <div id="sidebar-resizer" class="sidebar-resizer" title="${t("layout.resizeSidebar")}">
-        <button id="sidebar-toggle" type="button" aria-label="${t("layout.toggleSidebar")}">‹</button>
+      <div id="sidebar-resizer" class="sidebar-resizer" title="${label("layout.resizeSidebar")}">
+        <button id="sidebar-toggle" type="button" aria-label="${label("layout.toggleSidebar")}">‹</button>
       </div>
       <section class="editor-column">
         <div id="tabs" class="tabs"></div>
         <div id="editor-surface" class="editor-surface">
           <div id="editor" class="editor"></div>
           <section id="split-pane" class="split-pane" hidden>
-            <header><strong id="split-title"></strong><button id="split-close" type="button" aria-label="${t("split.close")}">×</button></header>
+            <header><strong id="split-title"></strong><button id="split-close" type="button" aria-label="${label("split.close")}">×</button></header>
             <div id="split-editor" class="split-editor"></div>
           </section>
         </div>
         <div id="author-view" class="author-view" hidden>
           <div class="author-toolbar">
-            <strong>${t("author.title")}</strong>
-            <button id="author-preview-button" type="button">${t("author.scieloPreview")}</button>
-            <button id="author-structured-button" type="button">${t("author.structuredEditing")}</button>
-            <select id="author-preview-language" aria-label="${t("author.previewLanguage")}" hidden></select>
-            <span id="author-engine">${t("author.description")}</span>
+            <strong>${label("author.title")}</strong>
+            <button id="author-preview-button" type="button">${label("author.scieloPreview")}</button>
+            <button id="author-structured-button" type="button">${label("author.structuredEditing")}</button>
+            <select id="author-preview-language" aria-label="${label("author.previewLanguage")}" hidden></select>
+            <span id="author-engine">${label("author.description")}</span>
           </div>
           <div id="author-document" class="author-document" aria-live="polite"></div>
-          <iframe id="author-preview" class="author-preview" title="${t("author.previewTitle")}" sandbox="" referrerpolicy="no-referrer" hidden></iframe>
+          <iframe id="author-preview" class="author-preview" title="${label("author.previewTitle")}" sandbox="" referrerpolicy="no-referrer" hidden></iframe>
         </div>
       </section>
     </main>
-    <div id="bottom-resizer" class="bottom-resizer" title="${t("layout.resizeBottom")}"></div>
+    <div id="bottom-resizer" class="bottom-resizer" title="${label("layout.resizeBottom")}"></div>
     <section class="bottom-panel">
       <div class="panel-tabs">
-        <button class="active" data-panel="problems">${t("panel.problems")} <span id="problem-count">0</span></button>
-        <button data-panel="output">${t("panel.output")}</button>
+        <button class="active" data-panel="problems">${label("panel.problems")} <span id="problem-count">0</span></button>
+        <button data-panel="output">${label("panel.output")}</button>
         <button data-panel="xpath">XPath</button>
         <button data-panel="xquery">XQuery</button>
-        <button data-panel="grid">${t("panel.grid")}</button>
-        <span id="status" class="status">${t("status.ready")}</span>
+        <button data-panel="grid">${label("panel.grid")}</button>
+        <span id="status" class="status">${label("status.ready")}</span>
       </div>
       <div id="problems" class="panel-content active problems" data-panel-content="problems" aria-live="polite"></div>
-      <div id="output-panel" class="panel-content" data-panel-content="output"><div class="empty">${t("output.none")}</div></div>
+      <div id="output-panel" class="panel-content" data-panel-content="output"><div class="empty">${label("output.none")}</div></div>
       <div id="xpath-panel" class="panel-content xpath-panel" data-panel-content="xpath">
         <div class="xpath-controls">
-          <input id="xpath-expression" type="text" value="//*" aria-label="${t("xpath.expression")}" spellcheck="false" />
-          <button id="xpath-run" type="button">${t("common.run")}</button>
+          <input id="xpath-expression" type="text" value="//*" aria-label="${label("xpath.expression")}" spellcheck="false" />
+          <button id="xpath-run" type="button">${label("common.run")}</button>
         </div>
         <div class="xpath-body">
-          <label class="xpath-namespaces">${t("xpath.namespaces")} <span>${t("xpath.namespaceHint")}</span>
+          <label class="xpath-namespaces">${label("xpath.namespaces")} <span>${label("xpath.namespaceHint")}</span>
             <textarea id="xpath-namespaces" spellcheck="false" placeholder="j=http://jats.nlm.nih.gov"></textarea>
           </label>
-          <div id="xpath-results" class="xpath-results" aria-live="polite"><div class="empty">${t("xpath.initial")}</div></div>
+          <div id="xpath-results" class="xpath-results" aria-live="polite"><div class="empty">${label("xpath.initial")}</div></div>
         </div>
       </div>
       <div id="xquery-panel" class="panel-content xquery-panel" data-panel-content="xquery">
         <div class="xquery-controls">
-          <textarea id="xquery-expression" spellcheck="false" aria-label="${t("xquery.expression")}">for $title in //article-title return $title</textarea>
-          <button id="xquery-run" type="button">${t("common.run")}</button>
+          <textarea id="xquery-expression" spellcheck="false" aria-label="${label("xquery.expression")}">for $title in //article-title return $title</textarea>
+          <button id="xquery-run" type="button">${label("common.run")}</button>
         </div>
-        <div id="xquery-results" class="xquery-results" aria-live="polite"><div class="empty">${t("xquery.initial")}</div></div>
+        <div id="xquery-results" class="xquery-results" aria-live="polite"><div class="empty">${label("xquery.initial")}</div></div>
       </div>
       <div id="grid-panel" class="panel-content grid-panel" data-panel-content="grid">
         <div class="grid-controls">
-          <input id="grid-row-element" type="text" aria-label="${t("grid.repeatedElement")}" placeholder="${t("grid.placeholder")}" spellcheck="false" />
-          <button id="grid-run" type="button">${t("grid.build")}</button>
-          <span id="grid-summary" class="muted">${t("grid.hint")}</span>
+          <input id="grid-row-element" type="text" aria-label="${label("grid.repeatedElement")}" placeholder="${label("grid.placeholder")}" spellcheck="false" />
+          <button id="grid-run" type="button">${label("grid.build")}</button>
+          <span id="grid-summary" class="muted">${label("grid.hint")}</span>
         </div>
-        <div id="grid-results" class="grid-results" aria-live="polite"><div class="empty">${t("grid.initial")}</div></div>
+        <div id="grid-results" class="grid-results" aria-live="polite"><div class="empty">${label("grid.initial")}</div></div>
       </div>
     </section>
   </div>
   <div id="tab-context-menu" class="tab-context-menu" hidden>
-    <button id="detach-tab" type="button">${t("document.detach")}</button>
-    <button id="return-tab" type="button" hidden>${t("document.returnToMain")}</button>
-    <button id="close-all-tabs" type="button">${t("document.closeAll")}</button>
+    <button id="detach-tab" type="button">${label("document.detach")}</button>
+    <button id="return-tab" type="button" hidden>${label("document.returnToMain")}</button>
+    <button id="close-all-tabs" type="button">${label("document.closeAll")}</button>
   </div>
   <dialog id="unsaved-dialog" class="unsaved-dialog">
     <form method="dialog">
-      <h2>${t("document.saveTitle")}</h2>
+      <h2>${label("document.saveTitle")}</h2>
       <p id="unsaved-message"></p>
       <div class="unsaved-actions">
-        <button value="cancel">${t("common.cancel")}</button>
-        <button value="discard">${t("document.discard")}</button>
-        <button value="save" class="primary">${t("common.save")}</button>
+        <button value="cancel">${label("common.cancel")}</button>
+        <button value="discard">${label("document.discard")}</button>
+        <button value="save" class="primary">${label("common.save")}</button>
       </div>
     </form>
   </dialog>
   <dialog id="application-close-dialog" class="unsaved-dialog">
     <form method="dialog">
-      <h2>${t("application.closeTitle")}</h2>
+      <h2>${label("application.closeTitle")}</h2>
       <p id="application-close-message"></p>
       <div class="unsaved-actions">
-        <button value="cancel">${t("common.cancel")}</button>
-        <button value="discard">${t("application.discardAndClose")}</button>
-        <button value="save" class="primary">${t("application.saveAndClose")}</button>
+        <button value="cancel">${label("common.cancel")}</button>
+        <button value="discard">${label("application.discardAndClose")}</button>
+        <button value="save" class="primary">${label("application.saveAndClose")}</button>
       </div>
     </form>
   </dialog>
   <dialog id="diff-dialog" class="diff-dialog" aria-labelledby="diff-title">
     <div class="diff-window">
       <header class="diff-header">
-        <strong id="diff-title">${t("diff.title")}</strong>
+        <strong id="diff-title">${label("diff.title")}</strong>
         <span id="diff-summary" class="muted" role="status"></span>
-        <label><input id="diff-ignore-whitespace" type="checkbox" /> ${t("diff.ignoreWhitespace")}</label>
-        <button id="diff-use-right" type="button">${t("diff.useRight")}</button>
-        <button id="diff-close" type="button">${t("diff.close")}</button>
+        <label><input id="diff-ignore-whitespace" type="checkbox" /> ${label("diff.ignoreWhitespace")}</label>
+        <button id="diff-use-right" type="button">${label("diff.useRight")}</button>
+        <button id="diff-close" type="button">${label("diff.close")}</button>
       </header>
       <div id="diff-hunks" class="diff-hunks"></div>
       <div class="diff-panes">
         <section aria-labelledby="diff-left-title">
           <header class="diff-pane-header"><h2 id="diff-left-title"></h2>
-            <button id="diff-save-left" type="button" aria-label="${t("diff.saveLeft")}">${t("menu.save")}</button>
+            <button id="diff-save-left" type="button" aria-label="${label("diff.saveLeft")}">${label("menu.save")}</button>
           </header>
           <div id="diff-left" class="diff-code"></div>
         </section>
         <section aria-labelledby="diff-right-title">
           <header class="diff-pane-header"><h2 id="diff-right-title"></h2>
-            <button id="diff-save-right" type="button" aria-label="${t("diff.saveRight")}">${t("menu.save")}</button>
+            <button id="diff-save-right" type="button" aria-label="${label("diff.saveRight")}">${label("menu.save")}</button>
           </header>
           <div id="diff-right" class="diff-code"></div>
         </section>
       </div>
     </div>
   </dialog>
-`;
+`);
+
 
 const editorHost = requiredElement<HTMLDivElement>("#editor");
 const editorSurface = requiredElement<HTMLDivElement>("#editor-surface");
@@ -364,12 +374,14 @@ languageSelect.value = getLocale();
 const theme = new Compartment();
 const syntaxTheme = new Compartment();
 const editorZoom = new Compartment();
+const editorLanguage = new Compartment();
 let dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
 let editorFontSize = 14;
 let documents: OpenDocument[] = [];
 let activeId: number | null = null;
 let splitDocumentId: number | null = null;
 let analysisTimer: number | undefined;
+let analysisRequest = 0;
 let suppressChanges = false;
 let comparison: Comparison | null = null;
 let openingComparison = false;
@@ -410,7 +422,7 @@ function requiredElement<T extends Element>(selector: string): T {
 
 function baseExtensions(): Extension[] {
   return [
-    EditorState.phrases.of(editorPhrases[getLocale()]),
+    editorLanguage.of(EditorState.phrases.of(editorPhrases[getLocale()])),
     lineNumbers(),
     highlightActiveLineGutter(),
     highlightActiveLine(),
@@ -472,7 +484,7 @@ function baseExtensions(): Extension[] {
 
 function readOnlyExtensions(): Extension[] {
   return [
-    EditorState.phrases.of(editorPhrases[getLocale()]),
+    editorLanguage.of(EditorState.phrases.of(editorPhrases[getLocale()])),
     lineNumbers(),
     foldGutter(),
     xml(),
@@ -1179,13 +1191,12 @@ function setStatus(message: string, error = false): void {
 }
 
 function scheduleAnalysis(document: OpenDocument): void {
+  analysisRequest += 1;
   if (analysisTimer !== undefined) window.clearTimeout(analysisTimer);
-  analysisTimer = window.setTimeout(() => void synchronizeAndAnalyze(document), 300);
-}
-
-async function synchronizeAndAnalyze(document: OpenDocument): Promise<void> {
-  if (activeId !== document.id) return;
-  if (await synchronize(document)) await analyze(document);
+  analysisTimer = window.setTimeout(() => {
+    analysisTimer = undefined;
+    void analyze(document);
+  }, 300);
 }
 
 async function synchronize(document: OpenDocument): Promise<boolean> {
@@ -1223,10 +1234,19 @@ async function synchronize(document: OpenDocument): Promise<boolean> {
 }
 
 async function analyze(document: OpenDocument): Promise<void> {
+  if (activeDocument() !== document) return;
+  window.clearTimeout(analysisTimer);
+  analysisTimer = undefined;
+  const request = ++analysisRequest;
+  const locale = getLocale();
+  const source = document.viewState.doc;
+  const isCurrent = (): boolean =>
+    request === analysisRequest && activeDocument() === document && document.viewState.doc === source;
   setStatus(t("validation.validating"));
   try {
-    const result = await invoke<AnalysisPayload>("analyze_document", { id: document.id, locale: getLocale() });
-    if (document.id !== activeId || result.revision !== document.revision) return;
+    if (!(await synchronize(document)) || !isCurrent()) return;
+    const result = await invoke<AnalysisPayload>("analyze_document", { id: document.id, locale });
+    if (!isCurrent() || result.revision !== document.revision) return;
     const firstProblemBySource = renderProblems(
       result.diagnostics,
       Boolean(result.jatsInspection),
@@ -1242,7 +1262,7 @@ async function analyze(document: OpenDocument): Promise<void> {
       result.diagnostics.length > 0,
     );
   } catch (error) {
-    setStatus(String(error), true);
+    if (isCurrent()) setStatus(String(error), true);
   }
 }
 
@@ -2752,9 +2772,7 @@ function setupLayoutControls(): void {
     if (!panelId || !toggle) return;
     panel.classList.toggle("collapsed", collapsed);
     toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.title = t(collapsed ? "layout.expandPanel" : "layout.collapsePanel", {
-      name: toggle.dataset.panelName ?? panelId,
-    });
+    updateSidebarToggleTitle(toggle);
   };
 
   for (const panel of sidebarPanels) {
@@ -2819,14 +2837,66 @@ function setBottomHeight(value: number): void {
   window.localStorage.setItem("scixml.layout.bottomHeight", String(Math.round(height)));
 }
 
-function changeLanguage(value: string): void {
-  if (!isLocale(value) || value === getLocale()) return;
-  if (documents.some((document) => document.dirty) && !window.confirm(t("language.reloadWarning"))) {
-    languageSelect.value = getLocale();
-    return;
+function updateSidebarToggleTitle(toggle: HTMLButtonElement): void {
+  const collapsed = toggle.getAttribute("aria-expanded") === "false";
+  toggle.title = t(collapsed ? "layout.expandPanel" : "layout.collapsePanel", {
+    name: toggle.dataset.panelName ?? "",
+  });
+}
+
+function updateEditorLanguage(): void {
+  const focus = window.document.activeElement;
+  const effect = editorLanguage.reconfigure(EditorState.phrases.of(editorPhrases[getLocale()]));
+  const views = [editor, splitEditor, ...(comparison ? [comparison.rightView] : [])];
+  for (const view of views) {
+    const query = searchPanelOpen(view.state) ? getSearchQuery(view.state) : null;
+    if (query) closeSearchPanel(view);
+    view.dispatch({ effects: effect });
+    if (query) {
+      openSearchPanel(view);
+      view.dispatch({ effects: setSearchQuery.of(query) });
+    }
   }
-  persistLocale(value, window.localStorage);
-  window.location.reload();
+  for (const document of documents) {
+    if (document.id === activeId) document.viewState = editor.state;
+    else if (document === comparison?.right) document.viewState = comparison.rightView.state;
+    else document.viewState = document.viewState.update({ effects: effect }).state;
+  }
+  if (focus instanceof HTMLElement && focus !== window.document.activeElement) {
+    focus.focus({ preventScroll: true });
+  }
+}
+
+function changeLanguage(value: string | null, storage: Pick<Storage, "setItem"> | null): void {
+  if (!isLocale(value) || value === getLocale()) return;
+  persistLocale(value, storage);
+  document.documentElement.lang = value;
+  languageSelect.value = value;
+  refreshShellLocale();
+  shellHost.querySelectorAll<HTMLButtonElement>(".sidebar-panel-toggle").forEach(updateSidebarToggleTitle);
+  authorButton.textContent = t(authorActive ? "menu.xmlSource" : "menu.authorMode");
+  if (activeAuthorPreview) {
+    authorEngine.textContent = authorPreviewFrame.hidden
+      ? t("author.description")
+      : authorPreviewEngineLabel(activeAuthorPreview);
+  }
+  if (!projectTitle.title) projectTitle.textContent = t("sidebar.noProject");
+  const scenarioPlaceholder = transformScenario.options[0];
+  if (transformScenario.disabled && scenarioPlaceholder) scenarioPlaceholder.textContent = t("transform.noScenarios");
+  updateEditorLanguage();
+  renderTabs();
+  if (comparison) scheduleComparison(comparison, 0);
+
+  const current = activeDocument();
+  if (current) {
+    problemCount.textContent = "0";
+    problemsHost.replaceChildren(messageElement(t("validation.validating"), "empty"));
+    frameworkStagesHost.replaceChildren();
+    void analyze(current);
+  } else {
+    renderProblems([]);
+    setStatus(t("status.ready"));
+  }
 }
 
 document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -2960,7 +3030,7 @@ requiredElement<HTMLElement>(".menubar").addEventListener("click", (event) => {
   if (action === "format") void formatActive();
   if (action === "validate") {
     const document = activeDocument();
-    if (document) void synchronizeAndAnalyze(document);
+    if (document) void analyze(document);
   }
   if (action === "transform") void runTransformation();
   if (action === "diff") void openDiff();
@@ -2983,7 +3053,12 @@ xpathExpression.addEventListener("keydown", (event) => {
 });
 xqueryRun.addEventListener("click", () => void runXQuery());
 gridRun.addEventListener("click", () => void runGrid());
-languageSelect.addEventListener("change", () => changeLanguage(languageSelect.value));
+languageSelect.addEventListener("change", () => changeLanguage(languageSelect.value, window.localStorage));
+window.addEventListener("storage", (event) => {
+  if (event.key === localeStorageKey && event.storageArea === window.localStorage) {
+    changeLanguage(event.newValue, null);
+  }
+});
 gridRowElement.addEventListener("keydown", (event) => {
   if (event.key === "Enter") void runGrid();
 });
