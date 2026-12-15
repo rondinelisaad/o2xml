@@ -48,7 +48,7 @@ codesign --verify --deep --strict "$bundle"
 python3 "$repo/tools/packtools-validator/smoke_test.py" "$executables/scixml-packtools-validator"
 
 size_kib=$(du -sk "$bundle" | awk '{ print $1 + 32768 }')
-hdiutil create -quiet -size "${size_kib}k" -volname SciXML -fs HFS+ -format UDRW "$work/staging.dmg"
+hdiutil create -size "${size_kib}k" -volname SciXML -fs HFS+ "$work/staging.dmg"
 hdiutil attach "$work/staging.dmg" -nobrowse -owners off -mountpoint "$mount" >/dev/null
 mounted=true
 ditto "$bundle" "$mount/SciXML.app"
