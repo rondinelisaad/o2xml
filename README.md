@@ -174,7 +174,7 @@ smoke tests, and publication requirements.
 
 ## User guides
 
-The SciXML 0.4.14 guides cover Windows installation, the portable edition,
+The SciXML 0.4.15 guides cover Windows installation, the portable edition,
 XML/JATS/SPS validation, side-by-side comparison, detached tabs, and the SciELO
 preview.
 
