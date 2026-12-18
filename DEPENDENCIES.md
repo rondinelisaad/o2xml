@@ -11,6 +11,7 @@ phase gate. CI will add `cargo audit`, `cargo deny`, npm audit, and license chec
 | `image` 0.25.10 | Decode local TIFF figures and encode bounded PNG previews | MIT OR Apache-2.0 | Mature cross-platform implementation; only TIFF/PNG features enabled, input is directory-confined and capped at 8 MiB, decoder dimensions/allocation and output size are bounded |
 | `tauri` 2 | Desktop lifecycle and typed IPC | MIT OR Apache-2.0 | Cross-platform Rust core; capabilities kept minimal |
 | `tauri-plugin-dialog` 2 | Native open/save dialog | MIT OR Apache-2.0 | Avoid custom platform dialog code |
+| `tauri-plugin-single-instance` 2.5.5 | Forward Windows Explorer launches to the existing SciXML instance | MIT OR Apache-2.0 | Maintained by Tauri. Enabled on Windows with no optional features or WebView permissions. Uses the Windows session's mutex and message forwarding through `windows-sys`. |
 | `quick-xml` | Streaming XML events | MIT | Mature, fast Phase 1 well-formedness/outline/format foundation |
 | `regex` 1 | EXSLT `regexp:test` compatibility for the bundled SPS Schematron rules | MIT OR Apache-2.0 | Mature Rust implementation; patterns come only from the bundled, reviewed Packtools stylesheets and execute inside the isolated helper |
 | `reqwest` 0.13.5 + Rustls | Opt-in pinned HTTPS resource retrieval | MIT OR Apache-2.0 | Redirects/proxies disabled; per-hop DNS results are policy-checked and pinned; certificate and hostname verification remain enabled |

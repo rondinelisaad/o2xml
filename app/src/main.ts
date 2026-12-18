@@ -392,6 +392,8 @@ let externalCheckInProgress = false;
 let linkedTagDispatch = false;
 let tabContextDocumentId: number | null = null;
 let movingDocument = false;
+let openingDocuments = false;
+const pendingDocumentPaths = new Set<string>();
 
 const workspaceWindow = getCurrentWebviewWindow();
 const isMainWindow = workspaceWindow.label === MAIN_WINDOW_LABEL;
@@ -2382,17 +2384,38 @@ function showEmptyWorkspace(): void {
 }
 
 async function openPaths(paths: string[]): Promise<void> {
-  if (comparison || openingComparison || movingDocument) return;
   const supported = /\.(?:xml|xsd|xsl|xslt|rng|sch|dtd)$/iu;
-  const uniquePaths = [...new Set(paths.filter((path) => supported.test(path)))];
-  for (const path of uniquePaths) {
-    try {
-      const opened = await loadOpenDocument(path);
-      if (comparison) return;
-      activateDocument(opened.id);
-    } catch (error) {
-      setStatus(`${path}: ${String(error)}`, true);
+  for (const path of paths) {
+    if (supported.test(path)) pendingDocumentPaths.add(path);
+  }
+  await openPendingDocuments();
+}
+
+async function openPendingDocuments(): Promise<void> {
+  if (openingDocuments || workspaceBusyForTransfer()) return;
+  openingDocuments = true;
+  try {
+    for (const path of pendingDocumentPaths) {
+      if (workspaceBusyForTransfer()) break;
+      try {
+        const opened = await loadOpenDocument(path);
+        if (workspaceBusyForTransfer()) break;
+        activateDocument(opened.id);
+      } catch (error) {
+        setStatus(`${path}: ${String(error)}`, true);
+      }
+      pendingDocumentPaths.delete(path);
     }
+  } finally {
+    openingDocuments = false;
+  }
+}
+
+async function receiveNativeOpenPaths(): Promise<void> {
+  try {
+    await openPaths(await invoke<string[]>("take_pending_open_paths"));
+  } catch (error) {
+    setStatus(String(error), true);
   }
 }
 
@@ -3129,6 +3152,7 @@ window.addEventListener("keydown", (event) => {
 
 window.addEventListener("focus", () => void checkExternalChange());
 window.setInterval(() => {
+  if (pendingDocumentPaths.size > 0) void openPendingDocuments();
   if (document.hasFocus()) void checkExternalChange();
 }, 2_000);
 
@@ -3155,10 +3179,11 @@ async function initializeWorkspace(): Promise<void> {
       setStatus(t("status.tabMoveFailed", { reason: String(error) }), true);
     }
     try {
-      await openPaths(await invoke<string[]>("take_startup_document_paths"));
+      await workspaceWindow.listen("scixml-open-paths", () => void receiveNativeOpenPaths());
     } catch (error) {
       setStatus(String(error), true);
     }
+    await receiveNativeOpenPaths();
   }
   const request = detachedDocumentRequest(window.location.search);
   if (!request) return;

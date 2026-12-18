@@ -118,7 +118,15 @@ pub fn show_main_window(app: &mut App) -> Result<(), Box<dyn std::error::Error>>
     let Some(window) = app.get_webview_window(&config.label) else {
         return Ok(());
     };
-    if let Err(error) = place_window(&window, config) {
+    show_configured_window(&window, config)?;
+    Ok(())
+}
+
+fn show_configured_window(
+    window: &WebviewWindow,
+    config: &tauri::utils::config::WindowConfig,
+) -> tauri::Result<()> {
+    if let Err(error) = place_window(window, config) {
         tracing::warn!(%error, "could not fit the initial window to the monitor");
     }
     window.show()?;
@@ -126,6 +134,21 @@ pub fn show_main_window(app: &mut App) -> Result<(), Box<dyn std::error::Error>>
         let _ = window.set_focus();
     }
     Ok(())
+}
+
+#[cfg(windows)]
+pub fn reopen_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+    else {
+        return Ok(());
+    };
+    let window = tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    show_configured_window(&window, config)
 }
 
 #[cfg(test)]

@@ -43,5 +43,8 @@ xml-validation = { path = "../../crates/xml-validation" }
 xml-xsd = { path = "../../crates/xml-xsd" }
 xml-xpath = { path = "../../crates/xml-xpath" }
 
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2.5.5"
+
 [lints]
 workspace = true

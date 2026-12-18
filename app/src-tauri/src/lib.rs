@@ -20,6 +20,8 @@ use image::{ImageFormat, ImageReader, Limits};
 use quick_xml::{events::Event, Reader, XmlVersion};
 use serde::{Deserialize, Serialize};
 use tauri::{path::BaseDirectory, AppHandle, Manager, State};
+#[cfg(windows)]
+use tauri::{Emitter, EventTarget};
 use tracing_subscriber::EnvFilter;
 use xml_author::AuthorDocument;
 use xml_diff::{DiffHighlights, XmlDiffHunk, XmlDiffOptions, XmlDiffReport};
@@ -45,7 +47,9 @@ use xml_xsd::{Libxml2XsdIndexEngine, XsdIndexEngine, XsdIndexRequest};
 #[derive(Default)]
 struct AppState {
     next_id: AtomicU64,
-    startup_paths: Mutex<Vec<String>>,
+    pending_open_paths: Mutex<Vec<String>>,
+    #[cfg(windows)]
+    reopening_main_window: std::sync::atomic::AtomicBool,
     documents: Mutex<HashMap<u64, XmlDocument>>,
     file_stamps: Mutex<HashMap<u64, FileStamp>>,
     project: Mutex<Option<OpenedProject>>,
@@ -315,7 +319,10 @@ fn document_payload(id: u64, document: &XmlDocument) -> DocumentPayload {
     }
 }
 
-fn startup_document_paths(arguments: impl IntoIterator<Item = OsString>) -> Vec<String> {
+fn launch_document_paths(
+    arguments: impl IntoIterator<Item = OsString>,
+    working_directory: Option<&Path>,
+) -> Vec<String> {
     const EXTENSIONS: [&str; 7] = ["xml", "xsd", "xsl", "xslt", "rng", "sch", "dtd"];
     arguments
         .into_iter()
@@ -332,16 +339,63 @@ fn startup_document_paths(arguments: impl IntoIterator<Item = OsString>) -> Vec<
                             .any(|supported| extension.eq_ignore_ascii_case(supported))
                     })
         })
+        .map(|path| match working_directory {
+            Some(directory) if !Path::new(&path).is_absolute() => {
+                directory.join(&path).to_string_lossy().into_owned()
+            }
+            _ => path,
+        })
         .collect()
 }
 
 #[tauri::command]
-fn take_startup_document_paths(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+fn take_pending_open_paths(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let mut paths = state
-        .startup_paths
+        .pending_open_paths
         .lock()
-        .map_err(|_| "startup document paths are unavailable".to_owned())?;
+        .map_err(|_| "pending document paths are unavailable".to_owned())?;
     Ok(std::mem::take(&mut *paths))
+}
+
+#[cfg(windows)]
+fn forward_windows_launch(app: &AppHandle, arguments: Vec<String>, cwd: String) {
+    let cwd = Path::new(&cwd);
+    let paths = launch_document_paths(
+        arguments.into_iter().map(OsString::from),
+        cwd.is_absolute().then_some(cwd),
+    );
+    let has_paths = !paths.is_empty();
+    let state = app.state::<AppState>();
+    if has_paths {
+        match state.pending_open_paths.lock() {
+            Ok(mut pending) => pending.extend(paths),
+            Err(_) => tracing::error!("pending document paths are unavailable"),
+        }
+    }
+
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        let _ = window.set_focus();
+        if has_paths {
+            let _ = app.emit_to(EventTarget::webview_window("main"), "scixml-open-paths", ());
+        }
+    } else if !app.webview_windows().is_empty()
+        && !state.reopening_main_window.swap(true, Ordering::AcqRel)
+    {
+        // Detached editor windows can outlive the main window. The replacement
+        // window reads the queue when its editor initializes.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = startup_window::reopen_main_window(&app) {
+                tracing::error!(%error, "could not reopen the main window");
+            }
+            app.state::<AppState>()
+                .reopening_main_window
+                .store(false, Ordering::Release);
+        });
+    }
 }
 
 #[tauri::command]
@@ -2933,15 +2987,19 @@ pub fn run() {
         .with_target(false)
         .try_init();
 
-    let application = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(forward_windows_launch));
+
+    let application = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
-            startup_paths: Mutex::new(startup_document_paths(env::args_os())),
+            pending_open_paths: Mutex::new(launch_document_paths(env::args_os(), None)),
             ..AppState::default()
         })
         .setup(startup_window::show_main_window)
         .invoke_handler(tauri::generate_handler![
-            take_startup_document_paths,
+            take_pending_open_paths,
             new_document,
             open_document,
             get_document,
@@ -2990,14 +3048,35 @@ mod tests {
             "notes.txt",
         ];
         assert_eq!(
-            startup_document_paths(arguments.map(OsString::from)),
+            launch_document_paths(arguments.map(OsString::from), None),
             [first, second]
         );
     }
 
     #[test]
     fn plain_application_launch_has_no_document() {
-        assert!(startup_document_paths([OsString::from("SciXML.exe")]).is_empty());
+        assert!(launch_document_paths([OsString::from("SciXML.exe")], None).is_empty());
+    }
+
+    #[test]
+    fn resolves_forwarded_relative_paths_against_the_sending_instance() {
+        let sender_directory = std::env::temp_dir().join("Segunda instância");
+        let absolute_file = std::env::temp_dir().join("Outro XML.xml");
+        let relative_file = "Artigo final.xml";
+        assert_eq!(
+            launch_document_paths(
+                [
+                    OsString::from("SciXML.exe"),
+                    OsString::from(relative_file),
+                    absolute_file.clone().into_os_string(),
+                ],
+                Some(&sender_directory),
+            ),
+            [
+                sender_directory.join(relative_file).to_string_lossy(),
+                absolute_file.to_string_lossy(),
+            ]
+        );
     }
 
     #[test]
