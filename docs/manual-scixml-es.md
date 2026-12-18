@@ -1,4 +1,4 @@
-# Manual de SciXML 0.4.16
+# Manual de SciXML 0.4.17
 
 [Português (Brasil)](manual-scixml-pt-br.md) · Español · [English](manual-scixml-en.md)
 
@@ -10,17 +10,19 @@ Los paquetes de esta tabla son para Windows 10 u 11 en equipos x64. Si tienes du
 
 | ¿Cómo quieres usar SciXML? | Archivo |
 | --- | --- |
-| Instalar con el asistente | [SciXML_0.4.16_x64-setup.exe][setup] |
-| Instalar con Windows Installer, según las indicaciones de tu equipo de TI | [SciXML_0.4.16_x64_en-US.msi][msi] |
-| Ejecutar desde una carpeta, sin instalar SciXML | [SciXML-0.4.16-windows-x64-portable.zip][portable] |
+| Instalar con el asistente | [SciXML_0.4.17_x64-setup.exe][setup] |
+| Instalar con Windows Installer, según las indicaciones de tu equipo de TI | [SciXML_0.4.17_x64_en-US.msi][msi] |
+| Ejecutar desde una carpeta, sin instalar SciXML | [SciXML-0.4.17-windows-x64-portable.zip][portable] |
 
-Los archivos están en la sección **Assets** de la [versión SciXML 0.4.16][release].
+Los archivos están en la sección **Assets** de la [versión SciXML 0.4.17][release].
 
 ## Instalar en Windows
 
 1. Descarga el archivo `-setup.exe`. Si tu equipo de TI te indica que uses Windows Installer, descarga el `.msi`. Basta con ejecutar uno de los dos instaladores.
 2. Abre el archivo en la carpeta de descargas y sigue el asistente hasta completar la instalación.
 3. Busca **SciXML** en el menú **Inicio** y abre la aplicación.
+
+Para abrir un XML directamente desde el Explorador de archivos, haz clic derecho en el archivo y elige **Abrir con → SciXML**. El documento se abre en una pestaña.
 
 Si Windows muestra un aviso de SmartScreen o bloquea la ejecución en un equipo administrado, comprueba que el archivo proceda de la [versión oficial][release] y consulta a tu equipo de TI. [Soporte de Microsoft sobre protección de aplicaciones][smartscreen]
 
@@ -38,7 +40,7 @@ Para actualizar la edición portátil, cierra SciXML, extrae el nuevo ZIP en otr
 Descarga también el [archivo SHA-256][checksum]. Abre PowerShell en la carpeta que contiene el ZIP y ejecuta el siguiente comando. [Referencia de Get-FileHash][filehash]
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.16-windows-x64-portable.zip').Hash
+(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.17-windows-x64-portable.zip').Hash
 ```
 
 Compara el resultado con el código que aparece al inicio del archivo `.sha256`. Las mayúsculas y minúsculas son equivalentes. Si los códigos son distintos, vuelve a descargar el ZIP de la [versión oficial][release] antes de ejecutarlo.
@@ -85,11 +87,11 @@ La buena formación del XML, la conformidad con la DTD JATS y las reglas de publ
 
 Con un artículo JATS abierto, haz clic en **Modo Autor → Vista previa SciELO**. Para cargar figuras locales, conserva los archivos de imagen junto al XML en las rutas relativas que indica el artículo. La vista previa puede mostrar archivos locales `.tif` y `.tiff` convirtiéndolos a PNG para su visualización. Consulta en la barra de vista previa cuántas imágenes se cargaron y cuántas se omitieron. Para volver al código, haz clic en **Código XML**.
 
-[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.16
-[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML_0.4.16_x64-setup.exe
-[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML_0.4.16_x64_en-US.msi
-[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML-0.4.16-windows-x64-portable.zip
-[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML-0.4.16-windows-x64-portable.zip.sha256
+[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.17
+[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.17/SciXML_0.4.17_x64-setup.exe
+[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.17/SciXML_0.4.17_x64_en-US.msi
+[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.17/SciXML-0.4.17-windows-x64-portable.zip
+[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.17/SciXML-0.4.17-windows-x64-portable.zip.sha256
 [unzip]: https://support.microsoft.com/es-es/windows/experience/storage-filemanagement/zip-and-unzip-files
 [webview]: https://developer.microsoft.com/microsoft-edge/webview2/#download-section
 [smartscreen]: https://support.microsoft.com/es-es/windows/security/threat-malware-protection/protect-your-pc-from-unwanted-software

@@ -3154,6 +3154,11 @@ async function initializeWorkspace(): Promise<void> {
     } catch (error) {
       setStatus(t("status.tabMoveFailed", { reason: String(error) }), true);
     }
+    try {
+      await openPaths(await invoke<string[]>("take_startup_document_paths"));
+    } catch (error) {
+      setStatus(String(error), true);
+    }
   }
   const request = detachedDocumentRequest(window.location.search);
   if (!request) return;

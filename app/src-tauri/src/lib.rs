@@ -3,7 +3,9 @@ mod startup_window;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::{Cursor, Write},
     path::{Component, Path, PathBuf},
     sync::{
@@ -43,6 +45,7 @@ use xml_xsd::{Libxml2XsdIndexEngine, XsdIndexEngine, XsdIndexRequest};
 #[derive(Default)]
 struct AppState {
     next_id: AtomicU64,
+    startup_paths: Mutex<Vec<String>>,
     documents: Mutex<HashMap<u64, XmlDocument>>,
     file_stamps: Mutex<HashMap<u64, FileStamp>>,
     project: Mutex<Option<OpenedProject>>,
@@ -310,6 +313,35 @@ fn document_payload(id: u64, document: &XmlDocument) -> DocumentPayload {
         revision: document.revision(),
         dirty: document.is_dirty(),
     }
+}
+
+fn startup_document_paths(arguments: impl IntoIterator<Item = OsString>) -> Vec<String> {
+    const EXTENSIONS: [&str; 7] = ["xml", "xsd", "xsl", "xslt", "rng", "sch", "dtd"];
+    arguments
+        .into_iter()
+        .skip(1)
+        .filter_map(|argument| argument.into_string().ok())
+        .filter(|path| {
+            !path.starts_with('-')
+                && Path::new(path)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| {
+                        EXTENSIONS
+                            .iter()
+                            .any(|supported| extension.eq_ignore_ascii_case(supported))
+                    })
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn take_startup_document_paths(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let mut paths = state
+        .startup_paths
+        .lock()
+        .map_err(|_| "startup document paths are unavailable".to_owned())?;
+    Ok(std::mem::take(&mut *paths))
 }
 
 #[tauri::command]
@@ -2903,9 +2935,13 @@ pub fn run() {
 
     let application = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState::default())
+        .manage(AppState {
+            startup_paths: Mutex::new(startup_document_paths(env::args_os())),
+            ..AppState::default()
+        })
         .setup(startup_window::show_main_window)
         .invoke_handler(tauri::generate_handler![
+            take_startup_document_paths,
             new_document,
             open_document,
             get_document,
@@ -2941,6 +2977,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_document_arguments_from_explorer() {
+        let first = r"C:\Artigos SciELO\Edição final.XML";
+        let second = r"C:\Artigos SciELO\Regras.sch";
+        let arguments = [
+            "SciXML.exe",
+            first,
+            "--flag=unused.xml",
+            second,
+            "notes.txt",
+        ];
+        assert_eq!(
+            startup_document_paths(arguments.map(OsString::from)),
+            [first, second]
+        );
+    }
+
+    #[test]
+    fn plain_application_launch_has_no_document() {
+        assert!(startup_document_paths([OsString::from("SciXML.exe")]).is_empty());
+    }
 
     #[test]
     fn recognizes_bundled_jats_11_and_13_identifiers() {
