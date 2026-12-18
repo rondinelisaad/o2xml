@@ -72,7 +72,7 @@ jobs:
           cargo build --locked --package xml-libxml2-helper
           node app/scripts/stage-sidecar.mjs "$(rustc --print host-tuple)" debug
 
-      - name: Prepare Packtools 4.18.3 helper for workspace checks
+      - name: Prepare pinned Packtools helper for workspace checks
         run: |
           python -m pip install --disable-pip-version-check \
             -r tools/packtools-validator/requirements-build.txt
@@ -246,7 +246,7 @@ jobs:
         working-directory: app
         run: npm ci
 
-      - name: Build Packtools 4.18.3 validation helper
+      - name: Build pinned Packtools validation helper
         shell: bash
         run: |
           python -m pip install --disable-pip-version-check \

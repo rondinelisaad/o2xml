@@ -1,7 +1,7 @@
-# Packtools source is pinned to the official 4.18.3 tag/commit
-# 72e536e3a3a0869a61f5658d5a8d3317e36081fb. The fragment verifies the
+# Packtools source is pinned to the official 4.19.5 tag/commit
+# 7645123a36e4fa6d5d9ac0d04ea584e8de27d100. The fragment verifies the
 # downloaded GitHub tag archive before installation.
-packtools @ https://github.com/scieloorg/packtools/archive/refs/tags/4.18.3.tar.gz#sha256=40cb614213948330035dfb872fc294b3826531e91fc53a8b5da3c201ce07d507
+packtools @ https://github.com/scieloorg/packtools/archive/refs/tags/4.19.5.tar.gz#sha256=4ff1dde36924d9d9f8e56f84e55cf863b07a627cbeaea0ebddf719b68ea66393
 
 # Direct Packtools runtime dependencies, pinned for reproducible sidecar builds.
 Babel==2.18.0

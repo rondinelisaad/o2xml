@@ -27,7 +27,7 @@ use xml_dtd::{DtdIndexEngine, DtdIndexRequest, Libxml2DtdIndexEngine};
 use xml_framework::{FrameworkRegistry, ValidationLanguage};
 use xml_grid::XmlGrid;
 use xml_jats::JatsInspection;
-use xml_packtools::PacktoolsProcessEngine;
+use xml_packtools::{PacktoolsProcessEngine, ENGINE as PACKTOOLS_ENGINE, PACKTOOLS_VERSION};
 use xml_project::{ProjectManifest, TransformEngine, TransformMediaType};
 use xml_resource::{CatalogResolver, ResourcePolicy};
 use xml_schema::{AttributeUse, ExpandedName, SchemaIndex, ValueConstraint};
@@ -903,7 +903,7 @@ async fn validate_packtools_sps_1_10(
             FrameworkStagePayload {
                 id: "sps-rules".to_owned(),
                 label,
-                engine: "packtools-4.18.3",
+                engine: report.engine,
                 status,
                 diagnostics: report.diagnostics,
             }
@@ -914,14 +914,14 @@ async fn validate_packtools_sps_1_10(
                 action = "job.packtools_validate",
                 result = "failure",
                 resource = "article",
-                engine = "packtools-4.18.3",
+                engine = PACKTOOLS_ENGINE,
                 revision = revision.0,
                 error_class = "unavailable",
             );
             FrameworkStagePayload {
                 id: "sps-rules".to_owned(),
                 label,
-                engine: "packtools-4.18.3",
+                engine: PACKTOOLS_ENGINE,
                 status: FrameworkStageStatus::Unavailable,
                 diagnostics: vec![framework_stage_error(
                     source, revision, file, "SPS 1.10", &error,
@@ -2404,7 +2404,7 @@ fn packtools_helper_path() -> Result<PathBuf, String> {
         .find(|candidate| candidate.is_file())
         .ok_or_else(|| {
             format!(
-                "Packtools 4.18.3 validator is unavailable; build the sidecar or set {ENVIRONMENT_KEY}"
+                "Packtools {PACKTOOLS_VERSION} validator is unavailable; build the sidecar or set {ENVIRONMENT_KEY}"
             )
         })
 }

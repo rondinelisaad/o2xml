@@ -12,6 +12,11 @@ const SPS_1_10: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     <article-meta>
       <title-group><article-title>Packtools test</article-title></title-group>
       <author-notes><fn fn-type="coi-statement"><p>No conflicts.</p></fn></author-notes>
+      <permissions>
+        <license license-type="open-access" xlink:href="https://creativecommons.org/licenses/by/4.0/" xml:lang="en">
+          <license-p>CC BY 4.0</license-p>
+        </license>
+      </permissions>
     </article-meta>
   </front>
   <body><p>Test.</p></body>
@@ -23,7 +28,7 @@ const SPS_1_10: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 </article>"#;
 
 #[test]
-fn runs_packtools_4_18_3_and_accepts_current_sps_values() -> Result<(), Box<dyn Error>> {
+fn runs_pinned_packtools_and_accepts_current_sps_values() -> Result<(), Box<dyn Error>> {
     let executable_name = if cfg!(windows) {
         "scixml-packtools-validator.exe"
     } else {
@@ -44,9 +49,14 @@ fn runs_packtools_4_18_3_and_accepts_current_sps_values() -> Result<(), Box<dyn 
         "pt_BR",
     ))?;
 
-    assert_eq!(report.version, "4.18.3");
-    assert_eq!(report.engine, "packtools-4.18.3");
-    for severity in [Severity::Critical, Severity::Error, Severity::Warning] {
+    assert_eq!(report.version, "4.19.5");
+    assert_eq!(report.engine, "packtools-4.19.5");
+    for severity in [
+        Severity::Critical,
+        Severity::Error,
+        Severity::Warning,
+        Severity::Information,
+    ] {
         assert!(report
             .diagnostics
             .iter()

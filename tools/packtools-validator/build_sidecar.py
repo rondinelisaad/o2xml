@@ -18,7 +18,7 @@ import PyInstaller.__main__
 from packtools.version import __version__ as packtools_version
 
 
-EXPECTED_VERSION = "4.18.3"
+EXPECTED_VERSION = "4.19.5"
 
 
 def collect_license_notices(destination: Path) -> None:

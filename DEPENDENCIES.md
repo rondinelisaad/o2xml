@@ -152,7 +152,8 @@ override them.
   pinned by SHA-256
   `40cb614213948330035dfb872fc294b3826531e91fc53a8b5da3c201ce07d507`.
 - **Purpose:** offline SciELO article preview in Author Mode using Packtools'
-  current 4.18.3 `HTMLGenerator` XSLT/CSS generation layer.
+  `HTMLGenerator` XSLT/CSS generation layer. The upstream HTMLGenerator resource
+  tree is identical between tags `4.18.3` and `4.19.5`.
 - **License:** BSD-2-Clause. The upstream license is bundled at
   `app/src-tauri/resources/packtools-html/4.18.3/LICENSE` and its notice must
   accompany binary distributions.
@@ -167,14 +168,15 @@ override them.
   encoded, and admitted only through an exact generated-source map. TIFF input
   is decoded with bounded `image` 0.25.10 and emitted as bounded PNG.
 
-### Packtools SPS validator 4.18.3
+### Packtools SPS validator 4.19.5
 
-- **Source:** `scieloorg/packtools`, tag `4.18.3`, commit
-  `72e536e3a3a0869a61f5658d5a8d3317e36081fb`. The official tag archive is
+- **Source:** `scieloorg/packtools`, tag `4.19.5`, commit
+  `7645123a36e4fa6d5d9ac0d04ea584e8de27d100`. The official tag archive is
   pinned by SHA-256
-  `40cb614213948330035dfb872fc294b3826531e91fc53a8b5da3c201ce07d507`.
+  `4ff1dde36924d9d9f8e56f84e55cf863b07a627cbeaea0ebddf719b68ea66393`.
 - **Purpose:** automatic, offline SPS 1.10 validation through Packtools'
-  `packtools.sps.validation.xml_validator.get_validation_results` API. SPS 1.9
+  `packtools.sps.validation.xml_validator.get_validation_results` API, including
+  local Crossref 5.4.0 field checks. DOI registry lookups are disabled. SPS 1.9
   retains the bundled legacy Schematron stage.
 - **License:** BSD-2-Clause. The notice is distributed at
   `app/src-tauri/resources/sps/licenses/PACKTOOLS-BSD-2-CLAUSE.txt`.

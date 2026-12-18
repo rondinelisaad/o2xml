@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline SciXML adapter for the Packtools 4.18.3 SPS validator.
+"""Offline SciXML adapter for the Packtools SPS validator.
 
 The executable built from this module receives one JSON request on stdin and
 returns one JSON response on stdout. It deliberately exposes only the SPS 1.10
@@ -20,13 +20,14 @@ from lxml import etree
 from packtools.sps import i18n
 from packtools.sps.libs.requester import fetch_data
 from packtools.sps.pid_provider.xml_sps_lib import XMLWithPre
+from packtools.sps.validation.xml_node import with_file_lines
 from packtools.sps.validation.xml_validator import get_validation_results
 from packtools.version import __version__ as PACKTOOLS_VERSION
 from tenacity import stop_after_attempt
 
 
 PROTOCOL_VERSION = 1
-EXPECTED_PACKTOOLS_VERSION = "4.18.3"
+EXPECTED_PACKTOOLS_VERSION = "4.19.5"
 MAX_REQUEST_BYTES = 100 * 1024 * 1024
 MAX_DIAGNOSTICS = 5_000
 MAX_MESSAGE_CHARS = 4_000
@@ -50,8 +51,8 @@ def _disable_network() -> None:
     os.environ["no_proxy"] = "*"
     os.environ["HTTP_PROXY"] = "http://127.0.0.1:9"
     os.environ["HTTPS_PROXY"] = "http://127.0.0.1:9"
-    # A network denial is permanent in this process. Keep Packtools' failure
-    # handling so registry checks still produce their usual offline warnings.
+    # A network denial is permanent in this process. Let optional lookups
+    # reach Packtools' failure handling without retrying.
     fetch_data.retry.stop = stop_after_attempt(1)
 
 
@@ -170,6 +171,10 @@ def _candidate_nodes(
 
 
 def _locate(root: etree._Element, result: dict[str, Any]) -> tuple[int, int, bool]:
+    line = result.get("line")
+    if type(line) is int and line > 0:
+        return line, 1, False
+
     candidates = _candidate_nodes(root, result)
     evidence = set(_string_values(result.get("data")))
     evidence.update(_string_values(result.get("got_value")))
@@ -194,9 +199,12 @@ def _locate(root: etree._Element, result: dict[str, Any]) -> tuple[int, int, boo
     )
 
 
-def _severity(level: Any) -> str:
-    normalized = str(level or "").upper()
-    return "error" if normalized in {"CRITICAL", "ERROR"} else "warning"
+def _severity(level: str) -> str:
+    if level in {"CRITICAL", "ERROR"}:
+        return "error"
+    if level == "INFO":
+        return "information"
+    return "warning"
 
 
 def _diagnostic(root: etree._Element, result: dict[str, Any]) -> dict[str, Any]:
@@ -225,13 +233,14 @@ def _validate(request: dict[str, Any]) -> dict[str, Any]:
     source = request["source"]
     try:
         document = next(XMLWithPre.create(xml_content=source))
+        xmltree = with_file_lines(document)
     except Exception as error:
         raise ProtocolError(f"Packtools could not parse the XML: {error}") from error
 
     diagnostics: list[dict[str, Any]] = []
     engine_errors: list[str] = []
     truncated = False
-    for result in get_validation_results(document.xmltree, {}):
+    for result in get_validation_results(xmltree, {}):
         if not isinstance(result, dict):
             continue
         response = result.get("response")
@@ -245,7 +254,7 @@ def _validate(request: dict[str, Any]) -> dict[str, Any]:
         if len(diagnostics) >= MAX_DIAGNOSTICS:
             truncated = True
             continue
-        diagnostics.append(_diagnostic(document.xmltree, result))
+        diagnostics.append(_diagnostic(xmltree, result))
 
     return {
         "protocol": PROTOCOL_VERSION,

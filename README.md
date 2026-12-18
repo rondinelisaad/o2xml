@@ -107,7 +107,7 @@ desktop MVP with a Rust core and a Tauri/CodeMirror interface.
   no filesystem capability. The user can switch back to structured editing at any time. CDATA and
   entity-reference runs remain visible but read-only; structural editing and
   track changes are not yet claimed.
-  SPS 1.10 now runs the full Packtools 4.18.3 validation pipeline from a frozen,
+  SPS 1.10 runs the Packtools 4.19.5 validation pipeline from a frozen,
   offline, supervised sidecar. JATS and SPS results remain visibly separate;
   SPS still runs when JATS reports grammar errors.
 
@@ -174,7 +174,7 @@ smoke tests, and publication requirements.
 
 ## User guides
 
-The SciXML 0.4.15 guides cover Windows installation, the portable edition,
+The SciXML 0.4.16 guides cover Windows installation, the portable edition,
 XML/JATS/SPS validation, side-by-side comparison, detached tabs, and the SciELO
 preview.
 

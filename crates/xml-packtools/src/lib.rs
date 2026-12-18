@@ -1,4 +1,4 @@
-//! Supervised adapter for the Packtools 4.18.3 SPS 1.10 validator sidecar.
+//! Supervised adapter for the Packtools SPS 1.10 validator sidecar.
 
 use std::{
     io,
@@ -19,8 +19,8 @@ use xml_document::LineIndex;
 use xml_domain::{Diagnostic, Revision, Severity};
 
 const PROTOCOL_VERSION: u8 = 1;
-const PACKTOOLS_VERSION: &str = "4.18.3";
-const ENGINE: &str = "packtools-4.18.3";
+pub const PACKTOOLS_VERSION: &str = "4.19.5";
+pub const ENGINE: &str = "packtools-4.19.5";
 const MAX_DOCUMENT_BYTES: usize = 100 * 1024 * 1024;
 const MAX_STDOUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 256 * 1024;
@@ -315,6 +315,8 @@ fn normalize_diagnostic(
             Severity::Critical
         } else if diagnostic.severity.eq_ignore_ascii_case("error") {
             Severity::Error
+        } else if diagnostic.severity.eq_ignore_ascii_case("information") {
+            Severity::Information
         } else {
             Severity::Warning
         },

@@ -30,7 +30,7 @@ claim that a version is current.
    private staging.
 10. **Schematron:** the bundled SPS 1.9 rules are precompiled from the Packtools
     ISO Schematron source to XSLT 1.0 and run offline in the isolated libxslt
-    helper. SPS 1.10 uses the full Packtools 4.18.3 Python validation pipeline
+    helper. SPS 1.10 uses the Packtools 4.19.5 Python validation pipeline
     in a frozen supervised sidecar. The optional SchXslt/Saxon adapter remains
     the path for arbitrary project rules. Static includes/imports are
     catalog-brokered into private staging; Quick Fix remains disabled.
@@ -87,7 +87,7 @@ claim that a version is current.
 | XML Catalog 1.1 | project resolver | Yes | Apache-2.0 OR MIT | HIGH | 2 |
 | Schema completion | common model + adapters | Mixed | mixed/project | HIGH | 2 |
 | JATS framework | NLM schemas + project manifest | Mixed | verify per asset | MEDIUM | 3 |
-| SPS 1.9/1.10 framework | SPS 1.9 Schematron + frozen Packtools 4.18.3 full SPS 1.10 validator | Mixed/Python sidecar | BSD-2-Clause | MEDIUM | 3 |
+| SPS 1.9/1.10 framework | SPS 1.9 Schematron + frozen Packtools 4.19.5 SPS 1.10 validator | Mixed/Python sidecar | BSD-2-Clause | MEDIUM | 3 |
 | Plugin host | Wasmtime 48 LTS Component Model / supervised process | Yes/mixed | Apache-2.0 WITH LLVM-exception / mixed | HIGH | 5 |
 | Benchmarks | Criterion | Yes | Apache-2.0 OR MIT | LOW | 1+ |
 

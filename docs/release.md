@@ -19,7 +19,7 @@ duplicates.
 | macOS | Intel | application bundle and DMG |
 
 The isolated `xml-libxml2-helper` is compiled for the same target as the desktop
-application and embedded as a Tauri sidecar. The Packtools 4.18.3 SPS validator
+application and embedded as a Tauri sidecar. The Packtools 4.19.5 SPS validator
 is frozen with Python 3.12/PyInstaller as a second target-native sidecar, so the
 installed application does not depend on a system Python installation. Linux
 and macOS CI builds request

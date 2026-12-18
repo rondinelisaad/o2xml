@@ -1,4 +1,4 @@
-# SciXML 0.4.15 user guide
+# SciXML 0.4.16 user guide
 
 [Português (Brasil)](manual-scixml-pt-br.md) · [Español](manual-scixml-es.md) · English
 
@@ -8,11 +8,11 @@ These packages are for Windows 10 or 11 on x64 PCs. If you are unsure which arch
 
 | How do you want to use SciXML? | File |
 | --- | --- |
-| Install with the setup wizard | [SciXML_0.4.15_x64-setup.exe][setup] |
-| Install with Windows Installer as directed by your IT team | [SciXML_0.4.15_x64_en-US.msi][msi] |
-| Run from a folder without installing SciXML | [SciXML-0.4.15-windows-x64-portable.zip][portable] |
+| Install with the setup wizard | [SciXML_0.4.16_x64-setup.exe][setup] |
+| Install with Windows Installer as directed by your IT team | [SciXML_0.4.16_x64_en-US.msi][msi] |
+| Run from a folder without installing SciXML | [SciXML-0.4.16-windows-x64-portable.zip][portable] |
 
-The files are under **Assets** on the [SciXML 0.4.15 release page][release].
+The files are under **Assets** on the [SciXML 0.4.16 release page][release].
 
 ## Install on Windows
 
@@ -36,7 +36,7 @@ To update the portable edition, close SciXML, extract the new ZIP to a separate 
 Download the [SHA-256 file][checksum] as well. Open PowerShell in the folder containing the ZIP and run the command below. [Get-FileHash reference][filehash]
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.15-windows-x64-portable.zip').Hash
+(Get-FileHash -Algorithm SHA256 -LiteralPath '.\SciXML-0.4.16-windows-x64-portable.zip').Hash
 ```
 
 Compare the result with the code at the start of the `.sha256` file. Uppercase and lowercase letters are equivalent. If the codes differ, download the ZIP from the [official release page][release] again before you run it.
@@ -64,7 +64,7 @@ Changing the language keeps tabs and unsaved edits open. SciXML validates the ac
 3. Review the **Problems** panel. It groups diagnostics under **Critical**, **Errors**, **Warnings**, and **Information**, in that order, when there are results for those groups. Each diagnostic has a source label such as **JATS 1.1**, **JATS 1.3**, or **SPS 1.10**. Click a message to go to its line and column. To jump to the first diagnostic of a stage with problems, click that stage in **Validation Framework**.
 4. After making corrections, save the XML and click **Validate** again. If a stage is **unavailable**, review its message in **Problems** before treating the article as validated.
 
-XML well-formedness, JATS DTD conformance, and SPS publishing rules are checked independently. If the XML is well-formed, the SPS stage can run even when the JATS DTD reports errors. SciXML can recognize the profiles above without an open project. SPS 1.10 validation uses Packtools 4.18.3, bundled with both Windows editions, without requiring a separate Python installation. The SPS 1.10 stage can pass with warnings, which stay visible in **Problems**.
+XML well-formedness, JATS DTD conformance, and SPS publishing rules are checked independently. If the XML is well-formed, the SPS stage can run even when the JATS DTD reports errors. SciXML can recognize the profiles above without an open project. SPS 1.10 validation uses Packtools 4.19.5, bundled with both Windows editions, without requiring a separate Python installation. The SPS 1.10 stage can pass with warnings, which stay visible in **Problems**.
 
 ## Compare two XML files in SciXML
 
@@ -83,11 +83,11 @@ XML well-formedness, JATS DTD conformance, and SPS publishing rules are checked 
 
 With a JATS article open, click **Author Mode → SciELO preview**. To display local figures, keep the image files with the XML at the relative paths referenced in the article. The preview can display local `.tif` and `.tiff` files by converting them to PNG. Check the preview toolbar for the number of loaded and skipped images. To return to the code, click **XML Source**.
 
-[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.15
-[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.15/SciXML_0.4.15_x64-setup.exe
-[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.15/SciXML_0.4.15_x64_en-US.msi
-[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.15/SciXML-0.4.15-windows-x64-portable.zip
-[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.15/SciXML-0.4.15-windows-x64-portable.zip.sha256
+[release]: https://github.com/rondinelisaad/o2xml/releases/tag/scixml-v0.4.16
+[setup]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML_0.4.16_x64-setup.exe
+[msi]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML_0.4.16_x64_en-US.msi
+[portable]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML-0.4.16-windows-x64-portable.zip
+[checksum]: https://github.com/rondinelisaad/o2xml/releases/download/scixml-v0.4.16/SciXML-0.4.16-windows-x64-portable.zip.sha256
 [unzip]: https://support.microsoft.com/en-us/windows/experience/storage-filemanagement/zip-and-unzip-files
 [webview]: https://developer.microsoft.com/microsoft-edge/webview2/#download-section
 [smartscreen]: https://support.microsoft.com/en-us/windows/security/threat-malware-protection/protect-your-pc-from-unwanted-software

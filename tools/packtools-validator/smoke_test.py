@@ -11,18 +11,25 @@ from pathlib import Path
 
 
 DOI = "10.1590/scixml-smoke-test"
+JOURNAL_TITLE = "A" * 256
 
 
 SOURCE = f"""<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE article SYSTEM "https://example.invalid/article.dtd">
 <article xmlns:xlink="http://www.w3.org/1999/xlink"
          dtd-version="1.3" specific-use="sps-1.10"
          article-type="research-article" xml:lang="en">
   <front>
-    <journal-meta><journal-title-group><journal-title>Test</journal-title></journal-title-group></journal-meta>
+    <journal-meta><journal-title-group><journal-title>{JOURNAL_TITLE}</journal-title></journal-title-group></journal-meta>
     <article-meta>
       <article-id pub-id-type="doi">{DOI}</article-id>
       <title-group><article-title>Packtools test</article-title></title-group>
       <author-notes><fn fn-type="coi-statement"><p>No conflicts.</p></fn></author-notes>
+      <permissions>
+        <license license-type="open-access" xlink:href="https://creativecommons.org/licenses/by/4.0/" xml:lang="en">
+          <license-p>CC BY 4.0</license-p>
+        </license>
+      </permissions>
     </article-meta>
   </front>
   <body><p>Test.</p></body>
@@ -64,22 +71,27 @@ def main() -> int:
     response = json.loads(completed.stdout.decode("utf-8"))
     if response.get("protocol") != 1:
         raise SystemExit("unexpected sidecar protocol")
-    if response.get("packtools_version") != "4.18.3":
-        raise SystemExit("sidecar did not report Packtools 4.18.3")
+    if response.get("packtools_version") != "4.19.5":
+        raise SystemExit("sidecar did not report Packtools 4.19.5")
     if response.get("engine_errors"):
         raise SystemExit(f"Packtools rule groups failed: {response['engine_errors'][:3]}")
     diagnostics = response.get("diagnostics", [])
+    title_line = next(
+        line for line, text in enumerate(SOURCE.splitlines(), 1) if JOURNAL_TITLE in text
+    )
     if not any(
-        diagnostic.get("level") == "WARNING"
-        and diagnostic.get("rule", "").startswith("packtools:article-id:")
-        and DOI in diagnostic.get("message", "")
+        diagnostic.get("level") == "CRITICAL"
+        and diagnostic.get("rule") == "packtools:crossref:Crossref <full_title>"
+        and diagnostic.get("line") == title_line
+        and diagnostic.get("approximate") is False
         for diagnostic in diagnostics
     ):
-        raise SystemExit("expected a warning for the DOI registry check in offline mode")
+        raise SystemExit("expected a Crossref title length diagnostic on the XML source line")
     if not any(
         diagnostic.get("level") == "WARNING"
         and diagnostic.get("severity") == "warning"
-        and not diagnostic.get("message", "").isascii()
+        and diagnostic.get("rule") == "packtools:permissions:license code"
+        and "licença" in diagnostic.get("message", "")
         for diagnostic in diagnostics
     ):
         raise SystemExit("expected a Portuguese SPS warning in the UTF-8 response")
@@ -90,7 +102,7 @@ def main() -> int:
         "Invalid value 'reviewer-report'",
     )
     if any(message in messages for message in forbidden):
-        raise SystemExit("Packtools 4.18.3 accepted-value smoke test failed")
+        raise SystemExit("Packtools rejected a value allowed by SPS 1.10")
     print(
         f"Packtools {response['packtools_version']} sidecar OK "
         f"({len(diagnostics)} diagnostics)"
